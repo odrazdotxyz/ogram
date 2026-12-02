@@ -21,9 +21,7 @@ class AppearanceSetting extends ValueNotifier<Appearance> {
   }
 
   /// A setting that is not saved, for tests.
-  AppearanceSetting.memory([Appearance a = Appearance.system])
-    : _prefs = null,
-      super(a);
+  AppearanceSetting.memory([super.value = Appearance.system]) : _prefs = null;
 
   Future<void> set(Appearance a) async {
     value = a;
