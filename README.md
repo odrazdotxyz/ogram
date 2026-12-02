@@ -15,6 +15,10 @@ sync, the archive, server operations, the phone trash, and the bridge the app wi
 the root (`lib/`, `test/`, `android/`, `ios/`); `tool/` holds the build scripts (`tool/env.sh` names the toolchain:
 Flutter 3.41.4, JDK 17, the Android SDK).
 
+**Building the app** (Android): `tool/build_core_android.sh` binds the core into `android/app/libs/ogramcore.aar`
+(not committed), then `flutter build apk --debug` (with `. tool/env.sh` first if Flutter is not on your PATH). CI
+builds the same debug APK on every pull request (artifact `ogram-debug-apk`).
+
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE). The logos and brand assets (from the Odraz brand kit) are CC BY-ND 4.0 and are

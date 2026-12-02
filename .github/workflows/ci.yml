@@ -60,3 +60,13 @@ jobs:
         run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with: {go-version: '1.26.x', check-latest: true, cache-dependency-path: core/go.sum}
+      - name: the core inside the APK, and a debug APK
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          tool/build_core_android.sh
+          flutter build apk --debug
+          unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep -E 'arm64-v8a/libgojni.so'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: ogram-debug-apk, path: build/app/outputs/flutter-apk/app-debug.apk, retention-days: 7}
