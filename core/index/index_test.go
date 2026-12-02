@@ -243,3 +243,60 @@ func TestReset(t *testing.T) {
 	}
 	must(t, ix.Put(pair("A", "/x")))
 }
+
+func TestBackoffSchedule(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	want := []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour, 24 * time.Hour}
+	for i, d := range want {
+		f, err := ix.Fail("A", "offline", now)
+		must(t, err)
+		if f.Count != i+1 || !f.Next.Equal(now.Add(d)) || f.Code != "offline" {
+			t.Fatalf("failure %d = %+v, want next in %v", i+1, f, d)
+		}
+	}
+	must(t, ix.ClearFailure("A"))
+	if fs, _ := ix.Failures(); len(fs) != 0 {
+		t.Fatalf("Failures = %+v", fs)
+	}
+}
+
+func TestFailuresSurviveReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "i.db")
+	ix, err := Open(path)
+	must(t, err)
+	_, err = ix.Fail("A", "checksum", time.Unix(1000, 0).UTC())
+	must(t, err)
+	must(t, ix.Close())
+	ix = open(t, path)
+	fs, err := ix.Failures()
+	if err != nil || len(fs) != 1 || fs[0].AssetID != "A" || fs[0].Count != 1 {
+		t.Fatalf("Failures = %+v %v", fs, err)
+	}
+}
+
+func TestStatusRoundTrip(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	if s, err := ix.Status(); err != nil || s != (Status{}) {
+		t.Fatalf("empty status = %+v %v", s, err)
+	}
+	s := Status{Started: time.Unix(10, 0).UTC(), Ended: time.Unix(20, 0).UTC(), Uploaded: 3, Skipped: 1, Failed: 2, Left: 4, Stopped: "budget"}
+	must(t, ix.SetStatus(s))
+	if got, err := ix.Status(); err != nil || got != s {
+		t.Fatalf("Status = %+v %v", got, err)
+	}
+}
+
+func TestResetClearsSyncRecords(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	_, err := ix.Fail("A", "x", time.Now())
+	must(t, err)
+	must(t, ix.SetStatus(Status{Uploaded: 1}))
+	must(t, ix.Reset())
+	if fs, _ := ix.Failures(); len(fs) != 0 {
+		t.Fatal("failures kept")
+	}
+	if s, _ := ix.Status(); s != (Status{}) {
+		t.Fatal("status kept")
+	}
+}

@@ -13,12 +13,13 @@ const (
 )
 
 // Asset is a picture on the phone, as the app read it from the phone's media
-// library. Path is a local file the core can read.
+// library. Path is a local file the core can read (empty in a list, before the
+// app exported it). Folder is its album or folder on the phone.
 type Asset struct {
-	ID, Name, Path string
-	Size           int64
-	Taken          time.Time
-	Kind           Kind
+	ID, Name, Path, Folder string
+	Size                   int64
+	Taken                  time.Time
+	Kind                   Kind
 }
 
 // File is a picture on the server. Favorite is not read from the server

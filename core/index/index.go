@@ -33,6 +33,8 @@ var (
 	bMeta   = []byte("meta")
 	bAssets = []byte("assets")
 	bPaths  = []byte("paths")
+	bFails  = []byte("failures")
+	kStatus = []byte("syncStatus")
 	kSchema = []byte("schema")
 )
 
@@ -129,7 +131,7 @@ func prepare(db *bbolt.DB) (err error) {
 		} else if string(meta.Get(kSchema)) != schema {
 			return errForeign
 		}
-		for _, name := range [][]byte{bAssets, bPaths} {
+		for _, name := range [][]byte{bAssets, bPaths, bFails} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return err
 			}
@@ -220,11 +222,11 @@ func (ix *Index) Delete(assetID string) (err error) {
 	})
 }
 
-// Reset removes every pair.
+// Reset removes every pair, failure and the sync status.
 func (ix *Index) Reset() (err error) {
 	defer guard(&err)
 	return ix.db.Update(func(tx *bbolt.Tx) error {
-		for _, name := range [][]byte{bAssets, bPaths} {
+		for _, name := range [][]byte{bAssets, bPaths, bFails} {
 			if err := tx.DeleteBucket(name); err != nil {
 				return err
 			}
@@ -232,8 +234,90 @@ func (ix *Index) Reset() (err error) {
 				return err
 			}
 		}
+		return tx.Bucket(bMeta).Delete(kStatus)
+	})
+}
+
+// Failure is an asset whose backup failed: how often, the last error's code,
+// and when to try again.
+type Failure struct {
+	AssetID, Code string
+	Count         int
+	Next          time.Time
+}
+
+// backoff is the wait after the n-th failure in a row; the last one repeats.
+var backoff = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+
+// Fail records one more failure of the asset and when to try again.
+func (ix *Index) Fail(assetID, code string, now time.Time) (f Failure, err error) {
+	defer guard(&err)
+	err = ix.db.Update(func(tx *bbolt.Tx) error {
+		b := tx.Bucket(bFails)
+		if v := b.Get([]byte(assetID)); v != nil {
+			_ = json.Unmarshal(v, &f)
+		}
+		f.AssetID, f.Code = assetID, code
+		f.Count = max(f.Count, 0) + 1
+		f.Next = now.Add(backoff[min(f.Count, len(backoff))-1])
+		v, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(assetID), v)
+	})
+	return f, err
+}
+
+// Failures returns every recorded failure, by asset ID.
+func (ix *Index) Failures() (out []Failure, err error) {
+	defer guard(&err)
+	err = ix.db.View(func(tx *bbolt.Tx) error {
+		return tx.Bucket(bFails).ForEach(func(k, v []byte) error {
+			var f Failure
+			if json.Unmarshal(v, &f) == nil && f.AssetID == string(k) {
+				out = append(out, f)
+			}
+			return nil
+		})
+	})
+	return out, err
+}
+
+// ClearFailure forgets the failures of the asset.
+func (ix *Index) ClearFailure(assetID string) (err error) {
+	defer guard(&err)
+	return ix.db.Update(func(tx *bbolt.Tx) error { return tx.Bucket(bFails).Delete([]byte(assetID)) })
+}
+
+// Status is the outcome of the last sync run. Stopped says why it ended early:
+// "" (it did not), "budget", "offline", "auth", "cancelled" or "no_server".
+type Status struct {
+	Started, Ended                  time.Time
+	Uploaded, Skipped, Failed, Left int
+	Stopped                         string
+}
+
+// SetStatus saves the last run's status.
+func (ix *Index) SetStatus(s Status) (err error) {
+	defer guard(&err)
+	v, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return ix.db.Update(func(tx *bbolt.Tx) error { return tx.Bucket(bMeta).Put(kStatus, v) })
+}
+
+// Status returns the last run's status; none is the zero Status.
+func (ix *Index) Status() (s Status, err error) {
+	defer guard(&err)
+	err = ix.db.View(func(tx *bbolt.Tx) error {
+		if v := tx.Bucket(bMeta).Get(kStatus); v != nil {
+			_ = json.Unmarshal(v, &s)
+		}
 		return nil
 	})
+	return s, err
 }
 
 // All returns every pair, sorted by AssetID. A value that cannot be read is
