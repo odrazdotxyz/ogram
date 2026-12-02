@@ -12,6 +12,7 @@ Needs a JDK (17), the Android SDK and NDK.
 cd core
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 export ANDROID_HOME=$HOME/Android/Sdk ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
+mkdir -p build
 gomobile bind -target=android -androidapi 26 -javapkg xyz.odraz.ogram.core -o build/ogramcore.aar ./mobile
 ```
 
@@ -25,6 +26,7 @@ artifact `ogramcore-aar`).
 ```sh
 cd core
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+mkdir -p build
 gomobile bind -target=ios,iossimulator -iosversion 15 -prefix OGR -o build/OgramCore.xcframework ./mobile
 ```
 
