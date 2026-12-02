@@ -81,10 +81,10 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
               if (m.error != null &&
                   m.error != 'offline' &&
                   m.error != 'partial')
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: _Note(
                     icon: Icons.error_outline,
-                    text: 'Some pictures could not be shown',
+                    text: 'Some pictures could not be shown (${m.error})',
                   ),
                 ),
               for (final s in m.sections) ...[

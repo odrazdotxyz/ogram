@@ -89,12 +89,27 @@ class FakeCore implements Core {
   Future<List<Folder>> listFolders(String path) =>
       _do('listFolders:$path', () => folders[path] ?? const []);
 
+  /// When set, timeline calls wait for it, as a slow server does.
+  Future<void>? timelineDelay;
+  final Set<String> _running = {};
+
   @override
-  Future<Timeline> timeline(List<Asset> phone, {required String op}) =>
-      _do('timeline', () {
-        timelineCalls.add(phone);
-        return timelineResult;
-      });
+  Future<Timeline> timeline(List<Asset> phone, {required String op}) async {
+    calls.add('timeline');
+    // As the core: one call per operation name at a time.
+    if (!_running.add(op)) {
+      throw CoreException('exists', 'the operation "$op" is already running');
+    }
+    try {
+      final result = timelineResult;
+      timelineCalls.add(phone);
+      if (timelineDelay != null) await timelineDelay;
+      if (failWith != null) throw CoreException(failWith!, 'fake failure');
+      return result;
+    } finally {
+      _running.remove(op);
+    }
+  }
 
   @override
   Future<Uint8List> thumbnail(String path, String etag, int edge) =>

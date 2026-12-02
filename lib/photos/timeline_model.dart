@@ -91,12 +91,15 @@ class TimelineModel extends ChangeNotifier {
 
   Future<void> refresh() async {
     final gen = ++_generation;
+    // Each refresh is its own operation: the core runs one call per name, and
+    // the earlier refresh's answer would be thrown away anyway.
+    if (gen > 1) core.cancel('timeline-${gen - 1}').ignore();
     loading = true;
     notifyListeners();
     try {
       final a = await phone.access();
       final assets = await phone.assets();
-      final t = await core.timeline(assets, op: 'timeline');
+      final t = await core.timeline(assets, op: 'timeline-$gen');
       if (gen != _generation) return;
       access = a;
       _all = t.entries;
