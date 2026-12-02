@@ -101,6 +101,10 @@ class FakeCore implements Core {
       _do('thumbnail:$path', () => thumbnailBytes);
 
   @override
+  Future<Uint8List> archiveThumbnail(String id) =>
+      _do('archiveThumbnail:$id', () => thumbnailBytes);
+
+  @override
   Future<String> mkdir(String parent, String name) => _do(
     'mkdir:$parent:$name',
     () => parent == '/' ? '/$name' : '$parent/$name',

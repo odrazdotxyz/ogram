@@ -40,6 +40,7 @@ abstract class Core {
   Future<List<Folder>> listFolders(String path);
   Future<Timeline> timeline(List<Asset> phone, {required String op});
   Future<Uint8List> thumbnail(String path, String etag, int edge);
+  Future<Uint8List> archiveThumbnail(String id);
   Future<String> mkdir(String parent, String name);
   Future<BackupResult> backup(Asset asset, {required String op});
   Future<List<TrashItem>> trashList();
