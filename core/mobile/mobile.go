@@ -428,6 +428,20 @@ func (c *Core) PhotosFolder(op string) (out string, err error) {
 	return out, err
 }
 
+// ListFolders is the JSON array of the folders directly in path on the
+// server: [{"name","path"}], sorted by name.
+func (c *Core) ListFolders(op, path string) (out string, err error) {
+	err = c.run(op, func(ctx context.Context) error {
+		es, err := c.app.ListFolders(ctx, path)
+		if err != nil {
+			return err
+		}
+		out, err = toJSON(encodeFolders(es))
+		return err
+	})
+	return out, err
+}
+
 // SetPhotosFolder chooses the Photos folder (shared with the web UI).
 func (c *Core) SetPhotosFolder(op, folder string) error {
 	return c.run(op, func(ctx context.Context) error { return c.app.SetPhotosFolder(ctx, folder) })

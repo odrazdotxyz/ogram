@@ -330,6 +330,7 @@ func TestJSONShapes(t *testing.T) {
 	restoredAt := t0.Add(time.Hour)
 	recs := []archive.Record{{ID: "01J", SHA256: "ab", Size: 5, Mime: "image/jpeg", OriginalPath: "/Pictures/old.jpg", ModTime: t0, TakenAt: &t0, Width: 4, Height: 3, ArchivedAt: t0.Add(time.Hour),
 		Restored: &archive.Restored{Path: "/Pictures/old.jpg", Size: 5, ModTime: restoredAt}}}
+	golden(t, "folders.json", mustJSON(t, encodeFolders([]files.Entry{{Name: "Alps", Path: "/Photos/Alps", IsDir: true}, {Name: "Trips", Path: "/Photos/Trips", IsDir: true}})))
 	golden(t, "archive.json", mustJSON(t, encodeArchive(recs, map[string]bool{"01J": true}, false, 0)))
 }
 
