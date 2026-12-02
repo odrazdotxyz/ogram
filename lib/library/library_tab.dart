@@ -4,7 +4,7 @@ import '../core/core.dart';
 import '../phone/phone_library.dart';
 import '../photos/timeline_model.dart';
 import '../services.dart';
-import '../settings/settings_page.dart';
+import '../settings/add_connection_page.dart';
 import '../shell/top_bar.dart';
 import '../theme/palette.dart';
 import 'folder_page.dart';
@@ -164,9 +164,9 @@ class _LibraryTabState extends State<LibraryTab> {
                 minTileHeight: 56,
                 leading: Icon(Icons.cloud_outlined, color: p.ink),
                 title: const Text('Connect a server'),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AddConnectionPage()),
+                ),
               )
             else
               for (final f in _serverFolders)
