@@ -11,8 +11,9 @@ sync, the archive, server operations, the phone trash, and the bridge the app wi
 - The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
   [archive-companion](https://github.com/odrazdotxyz/archive-companion); the app is Flutter.
 
-**Layout:** `core/` is the Go core (a Go module, pure Go, bound into the app later with gomobile); the Flutter app
-(`lib/`, `android/`, `ios/`) comes next.
+**Layout:** `core/` is the Go core (a Go module, pure Go, bound into the app with gomobile); the Flutter app is at
+the root (`lib/`, `test/`, `android/`, `ios/`); `tool/` holds the build scripts (`tool/env.sh` names the toolchain:
+Flutter 3.41.4, JDK 17, the Android SDK).
 
 ## Licence
 
