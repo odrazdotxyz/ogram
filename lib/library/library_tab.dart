@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../core/core.dart';
+import '../phone/phone_library.dart';
+import '../photos/timeline_model.dart';
+import '../services.dart';
+import '../settings/settings_page.dart';
 import '../shell/top_bar.dart';
+import '../theme/palette.dart';
+import 'folder_page.dart';
+import 'new_folder_dialog.dart';
 
-/// The Library tab (its sections come with Task 9).
+/// The Library: cards for Favorites and Trash, then the folders on this phone
+/// and on the server, with their counts. + makes a server folder.
 class LibraryTab extends StatefulWidget {
   const LibraryTab({super.key});
 
@@ -11,7 +20,283 @@ class LibraryTab extends StatefulWidget {
 }
 
 class _LibraryTabState extends State<LibraryTab> {
+  Server? _server;
+  PhotosFolder? _photos;
+  List<Folder> _serverFolders = const [];
+  List<PhoneFolder> _phoneFolders = const [];
+  int _trash = 0;
+  int _trashDays = 30;
+  TimelineModel? _timeline;
+
   @override
-  Widget build(BuildContext context) =>
-      const Scaffold(appBar: TopBar(), body: SizedBox.shrink());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_timeline == null) {
+      _timeline = Services.of(context).timeline..addListener(_load);
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timeline?.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final s = Services.of(context);
+    Server? server;
+    PhotosFolder? photos;
+    var folders = const <Folder>[];
+    var trash = _trash, days = _trashDays;
+    try {
+      server = await s.core.server();
+      if (server != null) {
+        photos = await s.core.photosFolder();
+        if (photos.chosen) folders = await s.core.listFolders(photos.folder);
+      }
+    } on CoreException {
+      // shown as it was; the Photos tab says when the server is not reachable
+    }
+    try {
+      trash = (await s.core.trashList()).length;
+      days = (await s.core.settings()).trashDays;
+    } on CoreException {
+      // keep the last counts
+    }
+    final phone = await s.phone.folders();
+    if (!mounted) return;
+    setState(() {
+      _server = server;
+      _photos = photos;
+      _serverFolders = folders;
+      _phoneFolders = phone;
+      _trash = trash;
+      _trashDays = days;
+    });
+  }
+
+  Future<void> _newFolder() async {
+    final created = await showDialog<String>(
+      context: context,
+      builder: (_) => NewFolderDialog(
+        parent: _photos!.folder,
+        core: Services.of(context).core,
+      ),
+    );
+    if (created != null) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final p = Theme.of(context).extension<Palette>()!;
+    final entries = s.timeline.all;
+    final favorites = entries.where((e) => e.favorite).length;
+    final canCreate = _server != null && (_photos?.chosen ?? false);
+    return Scaffold(
+      appBar: TopBar(
+        actions: [
+          if (canCreate)
+            IconButton(
+              tooltip: 'New folder',
+              icon: const Icon(Icons.add),
+              onPressed: _newFolder,
+            ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await s.timeline.refresh();
+          await _load();
+        },
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _Card(
+                      icon: Icons.star_outline,
+                      title: 'Favorites',
+                      subtitle: favorites == 1
+                          ? '1 picture'
+                          : '$favorites pictures',
+                      onTap: () => _open(FolderPage.favorites()),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _Card(
+                      icon: Icons.delete_outline,
+                      title: 'Trash',
+                      subtitle:
+                          '${_trash == 1 ? '1 item' : '$_trash items'} · $_trashDays days',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _Header(title: 'On this phone', palette: p),
+            if (_phoneFolders.isEmpty)
+              ListTile(
+                title: Text(
+                  'No folders, or no access to your photos',
+                  style: TextStyle(color: p.muted),
+                ),
+              ),
+            for (final f in _phoneFolders)
+              _FolderRow(
+                icon: Icons.phone_android,
+                name: f.name,
+                count: f.count,
+                onTap: () => _open(FolderPage.phone(f.name)),
+              ),
+            _Header(
+              title: 'On your server',
+              trailing: _server == null ? null : _host(_server!.url),
+              palette: p,
+            ),
+            if (_server == null)
+              ListTile(
+                minTileHeight: 56,
+                leading: Icon(Icons.cloud_outlined, color: p.ink),
+                title: const Text('Connect a server'),
+                onTap: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
+              )
+            else
+              for (final f in _serverFolders)
+                _FolderRow(
+                  icon: Icons.cloud_outlined,
+                  name: f.name,
+                  count: entries
+                      .where(
+                        (e) =>
+                            e.server != null &&
+                            e.server!.path.startsWith('${f.path}/'),
+                      )
+                      .length,
+                  onTap: () => _open(FolderPage.server(f)),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _open(FolderPage page) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
+  static String _host(String url) => Uri.tryParse(url)?.host ?? url;
+}
+
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Theme.of(context).extension<Palette>()!;
+    return Material(
+      color: p.raised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.line),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 88),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: p.ink),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(subtitle, style: TextStyle(color: p.muted)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.title, required this.palette, this.trailing});
+
+  final String title;
+  final String? trailing;
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        if (trailing != null)
+          Flexible(
+            child: Text(
+              trailing!,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: palette.muted),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _FolderRow extends StatelessWidget {
+  const _FolderRow({
+    required this.icon,
+    required this.name,
+    required this.count,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String name;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Theme.of(context).extension<Palette>()!;
+    return ListTile(
+      minTileHeight: 56,
+      leading: Icon(Icons.folder_outlined, color: p.ink),
+      title: Text(name, overflow: TextOverflow.ellipsis),
+      trailing: Text('$count', style: TextStyle(color: p.muted)),
+      onTap: onTap,
+    );
+  }
 }
