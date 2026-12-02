@@ -8,9 +8,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +22,7 @@ import (
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
 	"github.com/odrazdotxyz/odraz-go-sdk/accounts"
 	"github.com/odrazdotxyz/odraz-go-sdk/files"
+	"github.com/odrazdotxyz/odraz-go-sdk/scaffold"
 	"github.com/odrazdotxyz/odraz-go-sdk/scaffold/favorites"
 	"github.com/odrazdotxyz/ogram/core/autosync"
 	"github.com/odrazdotxyz/ogram/core/backup"
@@ -36,6 +40,12 @@ import (
 
 // ThumbCacheSize is the most bytes of thumbnails kept.
 const ThumbCacheSize = 256 << 20
+
+// MaxFolders is the most folders ListFolders returns.
+const MaxFolders = 2000
+
+// maxFolders is MaxFolders; tests lower it.
+var maxFolders = MaxFolders
 
 // App is the core.
 type App struct {
@@ -354,6 +364,48 @@ func toArchived(recs []archive.Record) []photo.Archived {
 		out = append(out, it)
 	}
 	return out
+}
+
+// ListFolders returns the folders directly in path on the server, sorted by
+// name without regard to case, without hidden ones (a name starting with ".")
+// and the reserved folder; at most MaxFolders. A file is ErrInvalidPath.
+func (a *App) ListFolders(ctx context.Context, p string) ([]files.Entry, error) {
+	c, err := files.CleanPath(p)
+	if err != nil || scaffold.Inside(c) {
+		return nil, fmt.Errorf("app: %q cannot be listed: %w", p, odraz.ErrInvalidPath)
+	}
+	fs, _, err := a.server(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := fs.Stat(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir {
+		return nil, fmt.Errorf("app: %s is a file: %w", c, odraz.ErrInvalidPath)
+	}
+	kids, err := fs.List(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []files.Entry
+	for _, e := range kids {
+		if e.IsDir && !strings.HasPrefix(e.Name, ".") && !scaffold.Inside(e.Path) && files.IsWithin(c, e.Path) && e.Path != c {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if a != b {
+			return a < b
+		}
+		return out[i].Name < out[j].Name
+	})
+	if len(out) > maxFolders {
+		out = out[:maxFolders]
+	}
+	return out, nil
 }
 
 // Thumbnail of a server picture, through the cache.

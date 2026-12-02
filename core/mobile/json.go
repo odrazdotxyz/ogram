@@ -7,6 +7,7 @@ import (
 
 	archive "github.com/odrazdotxyz/archive-companion"
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
+	"github.com/odrazdotxyz/odraz-go-sdk/files"
 	"github.com/odrazdotxyz/ogram/core/backup"
 	"github.com/odrazdotxyz/ogram/core/connect"
 	"github.com/odrazdotxyz/ogram/core/index"
@@ -245,6 +246,19 @@ func encodeArchive(recs []archive.Record, onDrive map[string]bool, truncated boo
 	out := archiveJSON{Items: make([]recordJSON, 0, len(recs)), Truncated: truncated, Problems: problems}
 	for _, r := range recs {
 		out.Items = append(out.Items, encodeRecord(r, onDrive[r.ID]))
+	}
+	return out
+}
+
+type folderJSON struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+func encodeFolders(es []files.Entry) []folderJSON {
+	out := make([]folderJSON, 0, len(es))
+	for _, e := range es {
+		out = append(out, folderJSON{Name: e.Name, Path: e.Path})
 	}
 	return out
 }

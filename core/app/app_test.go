@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/odrazdotxyz/archive-companion/fakefs"
+	odraz "github.com/odrazdotxyz/odraz-go-sdk"
 	"github.com/odrazdotxyz/odraz-go-sdk/accounts"
 	"github.com/odrazdotxyz/odraz-go-sdk/files"
 	"github.com/odrazdotxyz/ogram/core/internal/testdav"
@@ -261,5 +262,57 @@ func TestDeletedServerCopyStaysDeleted(t *testing.T) {
 	}
 	if _, err := a.Backup(ctx, p, nil); err != nil || !drive.Has(res.ServerPath) {
 		t.Fatalf("a manual backup must still work: %v", err)
+	}
+}
+
+func TestListFoldersSkipsHiddenAndReserved(t *testing.T) {
+	a, drive, _ := newApp(t, "https://folders.example")
+	drive.Put("/Photos/trips/a.jpg", []byte("a"))
+	drive.Put("/Photos/Alps/b.jpg", []byte("b"))
+	drive.Put("/Photos/.thumbs/c.jpg", []byte("c"))
+	drive.Put("/Photos/file.jpg", []byte("d"))
+	drive.Put("/.odraz/manifest.json", []byte("{}"))
+	got, err := a.ListFolders(ctx, "/Photos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range got {
+		names = append(names, e.Name+"="+e.Path)
+	}
+	if fmt.Sprint(names) != "[Alps=/Photos/Alps trips=/Photos/trips]" {
+		t.Fatalf("folders = %v", names)
+	}
+	root, err := a.ListFolders(ctx, "/")
+	if err != nil || len(root) != 1 || root[0].Name != "Photos" {
+		t.Fatalf("root = %+v %v", root, err)
+	}
+}
+
+func TestListFoldersOfAFileIsInvalid(t *testing.T) {
+	a, drive, _ := newApp(t, "https://folders2.example")
+	drive.Put("/Photos/file.jpg", []byte("d"))
+	if _, err := a.ListFolders(ctx, "/Photos/file.jpg"); !errors.Is(err, odraz.ErrInvalidPath) {
+		t.Fatalf("file: %v", err)
+	}
+	if _, err := a.ListFolders(ctx, "/Missing"); !errors.Is(err, odraz.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, err := a.ListFolders(ctx, "/.odraz"); !errors.Is(err, odraz.ErrInvalidPath) {
+		t.Fatalf("reserved: %v", err)
+	}
+}
+
+func TestListFoldersIsCapped(t *testing.T) {
+	old := maxFolders
+	maxFolders = 3
+	t.Cleanup(func() { maxFolders = old })
+	a, drive, _ := newApp(t, "https://folders3.example")
+	for _, n := range []string{"e", "D", "c", "B", "a"} {
+		drive.Put("/P/"+n+"/x.jpg", []byte("x"))
+	}
+	got, err := a.ListFolders(ctx, "/P")
+	if err != nil || len(got) != 3 || got[0].Name != "a" || got[1].Name != "B" || got[2].Name != "c" {
+		t.Fatalf("folders = %+v %v", got, err)
 	}
 }
