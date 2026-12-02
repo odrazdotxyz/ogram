@@ -8,7 +8,7 @@ void main() {
     await tester.pumpWidget(OgramApp(services: Services.fake()));
     final photos = find.bySemanticsLabel(RegExp('^Photos'));
     expect(photos, findsOneWidget);
-    expect(tester.getSemantics(photos), containsSemantics(isSelected: true));
+    expect(tester.getSemantics(photos), isSemantics(isSelected: true));
     semantics.dispose();
   });
 }
