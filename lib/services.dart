@@ -8,26 +8,31 @@ import 'phone/fake_phone_library.dart';
 import 'phone/phone_library.dart';
 import 'theme/appearance.dart';
 
-/// What the app's widgets use: the core, the settings and, from the
-/// following tasks, the phone's library. Tests build it with [Services.fake];
-/// the app with [Services.real].
+/// What the app's widgets use: the core, the phone's library and the
+/// settings. Tests build it with [Services.fake]; the app with [Services.real].
 class Services {
-  Services({required this.core, required this.appearance});
+  Services({required this.core, required this.phone, required this.appearance});
 
   /// Services over fakes, for tests.
   factory Services.fake({
     Appearance appearance = Appearance.dark,
     Core? core,
+    PhoneLibrary? phone,
   }) => Services(
     core: core ?? FakeCore(),
+    phone: phone ?? FakePhoneLibrary(),
     appearance: AppearanceSetting.memory(appearance),
   );
 
   /// The real services.
-  static Future<Services> real() async =>
-      Services(core: ChannelCore(), appearance: await AppearanceSetting.load());
+  static Future<Services> real() async => Services(
+    core: ChannelCore(),
+    phone: ChannelPhoneLibrary(),
+    appearance: await AppearanceSetting.load(),
+  );
 
   final Core core;
+  final PhoneLibrary phone;
   final AppearanceSetting appearance;
 
   /// The services of the app around [context].
