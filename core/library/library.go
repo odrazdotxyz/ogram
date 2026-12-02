@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/odrazdotxyz/archive-companion/media"
@@ -97,43 +98,73 @@ func SetPhotosFolder(ctx context.Context, fs files.FS, folder string) error {
 
 var errTooMany = errors.New("library: too many photos")
 
+// ErrPartial means some subfolders of the Photos folder could not be listed
+// (an offline external storage, a folder too large for one listing): the list
+// holds the rest, and the error names the folders.
+var ErrPartial = errors.New("library: some folders could not be listed")
+
 // ListPhotos walks the Photos folder and returns its pictures and videos,
 // skipping folders whose name starts with ".". It stops at MaxPhotos and
-// reports truncated. No folder chosen gives an empty list. Favorite is left
-// false: favorites are the drive's markers (scaffold/favorites).
+// reports truncated. No folder chosen gives an empty list. A subfolder that
+// cannot be listed is skipped: the list holds the rest and the error matches
+// ErrPartial. The Photos folder itself failing is an error with no list.
+// Favorite is left false: favorites are the drive's markers (scaffold/favorites).
 func ListPhotos(ctx context.Context, fs files.FS) (list []photo.File, truncated bool, err error) {
 	folder, ok, err := PhotosFolder(ctx, fs)
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	err = files.Walk(ctx, fs, folder, func(e files.Entry) error {
-		if e.IsDir {
-			if e.Path != folder && strings.HasPrefix(e.Name, ".") {
-				return files.SkipDir
+	var skipped []error
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		kids, err := fs.List(ctx, dir)
+		if err != nil {
+			if dir == folder || ctx.Err() != nil {
+				return err
 			}
+			skipped = append(skipped, fmt.Errorf("%s: %w", dir, err))
 			return nil
 		}
-		if scaffold.Inside(e.Path) || e.Size < 0 {
-			return nil
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+		for _, e := range kids {
+			if e.IsDir {
+				if strings.HasPrefix(e.Name, ".") || scaffold.Inside(e.Path) || !files.IsWithin(folder, e.Path) || e.Path == dir {
+					continue
+				}
+				if err := walk(e.Path); err != nil {
+					return err
+				}
+				continue
+			}
+			if scaffold.Inside(e.Path) || e.Size < 0 {
+				continue
+			}
+			kind := kindOf(e.Name, e.MimeType)
+			if kind == "" {
+				continue
+			}
+			if len(list) >= maxPhotos {
+				return errTooMany
+			}
+			list = append(list, photo.File{Path: e.Path, Name: e.Name, Mime: e.MimeType, ETag: e.ETag,
+				Size: e.Size, ModTime: e.ModTime, Kind: kind})
 		}
-		kind := kindOf(e.Name, e.MimeType)
-		if kind == "" {
-			return nil
-		}
-		if len(list) >= maxPhotos {
-			return errTooMany
-		}
-		list = append(list, photo.File{Path: e.Path, Name: e.Name, Mime: e.MimeType, ETag: e.ETag,
-			Size: e.Size, ModTime: e.ModTime, Kind: kind})
 		return nil
-	})
+	}
+	err = walk(folder)
 	if errors.Is(err, errTooMany) {
-		return list, true, nil
+		truncated, err = true, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	return list, false, nil
+	if len(skipped) > 0 {
+		return list, truncated, fmt.Errorf("%w: %w", ErrPartial, errors.Join(skipped...))
+	}
+	return list, truncated, nil
 }
 
 func kindOf(name, mime string) photo.Kind {

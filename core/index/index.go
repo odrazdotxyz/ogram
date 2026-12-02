@@ -36,7 +36,9 @@ var (
 	kSchema = []byte("schema")
 )
 
-// Index is safe for use by several goroutines.
+// Index is safe for use by several goroutines. A file damaged after Open
+// gives errors (matching none of the SDK's sentinels), never a panic; opening
+// it again starts empty.
 type Index struct{ db *bbolt.DB }
 
 // Open opens the index at path, creating it if missing. A damaged file, or one
@@ -99,6 +101,16 @@ func prepare(db *bbolt.DB) (err error) {
 			err = fmt.Errorf("%w: %v", errDamaged, r)
 		}
 	}()
+	// bbolt.Open checks only the meta pages: walk every page once, so that a
+	// damaged data page is found here and not later as a panic.
+	if err := db.View(func(tx *bbolt.Tx) error {
+		for cerr := range tx.Check() {
+			return fmt.Errorf("%w: %v", errDamaged, cerr)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	return db.Update(func(tx *bbolt.Tx) error {
 		meta := tx.Bucket(bMeta)
 		if meta == nil {
@@ -126,12 +138,20 @@ func prepare(db *bbolt.DB) (err error) {
 	})
 }
 
+// guard turns a panic of bbolt (a file damaged after Open) into an error.
+func guard(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("%w: %v", errDamaged, r)
+	}
+}
+
 // Close closes the database.
 func (ix *Index) Close() error { return ix.db.Close() }
 
 // Put stores p, replacing any pair with the same AssetID or the same ServerPath
 // (a server file belongs to one asset).
-func (ix *Index) Put(p Pair) error {
+func (ix *Index) Put(p Pair) (err error) {
+	defer guard(&err)
 	if p.AssetID == "" || p.ServerPath == "" {
 		return fmt.Errorf("index: a pair needs an asset id and a server path: %w", odraz.ErrInvalidPath)
 	}
@@ -162,6 +182,7 @@ func (ix *Index) Put(p Pair) error {
 
 // ByAsset returns the pair of a phone asset.
 func (ix *Index) ByAsset(id string) (p Pair, ok bool, err error) {
+	defer guard(&err)
 	err = ix.db.View(func(tx *bbolt.Tx) error {
 		p, ok, err = get(tx.Bucket(bAssets), id)
 		return err
@@ -171,6 +192,7 @@ func (ix *Index) ByAsset(id string) (p Pair, ok bool, err error) {
 
 // ByServerPath returns the pair of a server file.
 func (ix *Index) ByServerPath(path string) (p Pair, ok bool, err error) {
+	defer guard(&err)
 	err = ix.db.View(func(tx *bbolt.Tx) error {
 		id := tx.Bucket(bPaths).Get([]byte(path))
 		if id == nil {
@@ -183,7 +205,8 @@ func (ix *Index) ByServerPath(path string) (p Pair, ok bool, err error) {
 }
 
 // Delete removes the pair of a phone asset; a missing one is not an error.
-func (ix *Index) Delete(assetID string) error {
+func (ix *Index) Delete(assetID string) (err error) {
+	defer guard(&err)
 	return ix.db.Update(func(tx *bbolt.Tx) error {
 		assets := tx.Bucket(bAssets)
 		old, ok, err := get(assets, assetID)
@@ -199,9 +222,9 @@ func (ix *Index) Delete(assetID string) error {
 
 // All returns every pair, sorted by AssetID. A value that cannot be read is
 // skipped.
-func (ix *Index) All() ([]Pair, error) {
-	var out []Pair
-	err := ix.db.View(func(tx *bbolt.Tx) error {
+func (ix *Index) All() (out []Pair, err error) {
+	defer guard(&err)
+	err = ix.db.View(func(tx *bbolt.Tx) error {
 		return tx.Bucket(bAssets).ForEach(func(k, v []byte) error {
 			var p Pair
 			if json.Unmarshal(v, &p) == nil && p.AssetID == string(k) {
@@ -210,8 +233,11 @@ func (ix *Index) All() ([]Pair, error) {
 			return nil
 		})
 	})
+	if err != nil {
+		return nil, err
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].AssetID < out[j].AssetID })
-	return out, err
+	return out, nil
 }
 
 func get(b *bbolt.Bucket, id string) (Pair, bool, error) {

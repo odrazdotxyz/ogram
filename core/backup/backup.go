@@ -1,7 +1,10 @@
 // Package backup uploads a phone picture to the server without ever
 // overwriting: a name taken by other content gets a numbered name, the same
 // content is recognised and skipped, and the upload is read back before it
-// counts. A file that changes while it is read leaves nothing on the server.
+// counts. A file that changes while it is read leaves nothing on the server:
+// its last bytes are held back until the whole content is checked. Upload
+// never deletes a server file, since one at its name may be another device's;
+// a read-back that does not match is reported (ErrChecksum).
 package backup
 
 import (
@@ -46,12 +49,12 @@ func Destination(base string, taken time.Time) string {
 	return path.Join(b, fmt.Sprintf("%04d", u.Year()), fmt.Sprintf("%02d", int(u.Month())))
 }
 
-// Result says what Upload did. Skipped means the same content was already
+// Result says what Upload did. ETag is the server file's, for the index. Skipped means the same content was already
 // there (nothing was uploaded); Renamed that the name had to change.
 type Result struct {
-	ServerPath, SHA256 string
-	Size               int64
-	Skipped, Renamed   bool
+	ServerPath, SHA256, ETag string
+	Size                     int64
+	Skipped, Renamed         bool
 }
 
 // Upload backs up the phone file a.Path to Destination(base, a.Taken) under a
@@ -94,7 +97,7 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 					return Result{}, err
 				}
 				if sum == seen.sum {
-					return Result{ServerPath: target, SHA256: seen.sum, Size: seen.size, Skipped: true, Renamed: n > 1}, nil
+					return Result{ServerPath: target, SHA256: seen.sum, ETag: st.ETag, Size: seen.size, Skipped: true, Renamed: n > 1}, nil
 				}
 			}
 			n, retried = n+1, false
@@ -119,15 +122,17 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 			}
 			return Result{}, err
 		}
+		// Nothing is deleted from here on: the file at target can be another
+		// device's (a server whose no-overwrite check is not atomic), and what
+		// was sent is whole and is the content that was hashed.
 		if seen.changed(a.Path) {
-			_ = fs.Delete(context.WithoutCancel(ctx), target, false)
 			return Result{}, fmt.Errorf("backup: %s changed while it was read: %w", a.Name, odraz.ErrChanged)
 		}
-		if err := verify(ctx, fs, target, seen); err != nil {
-			_ = fs.Delete(context.WithoutCancel(ctx), target, false)
+		etag, err := verify(ctx, fs, target, seen)
+		if err != nil {
 			return Result{}, err
 		}
-		return Result{ServerPath: target, SHA256: seen.sum, Size: seen.size, Renamed: n > 1}, nil
+		return Result{ServerPath: target, SHA256: seen.sum, ETag: etag, Size: seen.size, Renamed: n > 1}, nil
 	}
 	return Result{}, fmt.Errorf("backup: no free name for %s%s in %s: %w", stem, ext, dir, odraz.ErrExists)
 }
@@ -213,60 +218,78 @@ type checkedReader struct {
 }
 
 func (c *checkedReader) Read(b []byte) (int, error) {
-	if c.done >= c.want.size {
-		// Past the declared size: only EOF is right, and only if the content is the one hashed.
-		var one [1]byte
-		if n, _ := c.r.Read(one[:]); n > 0 {
-			return 0, fmt.Errorf("backup: the file grew while it was read: %w", odraz.ErrChanged)
-		}
-		if hex.EncodeToString(c.h.Sum(nil)) != c.want.sum {
-			return 0, fmt.Errorf("backup: the file changed while it was read: %w", odraz.ErrChanged)
+	left := c.want.size - c.done
+	if left == 0 {
+		if err := c.final(); err != nil {
+			return 0, err
 		}
 		return 0, io.EOF
 	}
-	if int64(len(b)) > c.want.size-c.done {
-		b = b[:c.want.size-c.done]
+	if int64(len(b)) > left {
+		b = b[:left]
 	}
 	n, err := c.r.Read(b)
 	c.h.Write(b[:n])
+	if err == io.EOF && int64(n) < left {
+		return 0, fmt.Errorf("backup: the file shrank while it was read: %w", odraz.ErrChanged)
+	}
+	if err != nil && err != io.EOF {
+		return 0, err
+	}
+	if int64(n) == left {
+		// The last bytes go out only once the whole content is known to be the
+		// one hashed: a server never receives Content-Length bytes of a changed
+		// file, so every backend discards the upload (net/http sends the full
+		// body before it reads past it).
+		if err := c.final(); err != nil {
+			return 0, err
+		}
+	}
 	c.done += int64(n)
 	if n > 0 && c.progress != nil {
 		c.progress(c.done, c.want.size)
 	}
-	if err == io.EOF {
-		if c.done < c.want.size {
-			return n, fmt.Errorf("backup: the file shrank while it was read: %w", odraz.ErrChanged)
-		}
-		err = nil // the check above runs on the next call
+	return n, nil
+}
+
+// final checks that the file has ended and hashes to what measure saw.
+func (c *checkedReader) final() error {
+	var one [1]byte
+	if n, _ := c.r.Read(one[:]); n > 0 {
+		return fmt.Errorf("backup: the file grew while it was read: %w", odraz.ErrChanged)
 	}
-	return n, err
+	if hex.EncodeToString(c.h.Sum(nil)) != c.want.sum {
+		return fmt.Errorf("backup: the file changed while it was read: %w", odraz.ErrChanged)
+	}
+	return nil
 }
 
 // verify reads the upload back: the size, and the stored hash where the
-// backend keeps one.
-func verify(ctx context.Context, fs files.FS, target string, seen seenFile) error {
+// backend keeps one. It returns the file's ETag. A mismatch is ErrChecksum and
+// the file is left as it is.
+func verify(ctx context.Context, fs files.FS, target string, seen seenFile) (string, error) {
 	st, err := fs.Stat(ctx, target)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if st.IsDir || st.Size != seen.size {
-		return fmt.Errorf("backup: %s holds %d bytes, sent %d: %w", target, st.Size, seen.size, odraz.ErrChecksum)
+		return "", fmt.Errorf("backup: %s holds %d bytes, sent %d: %w", target, st.Size, seen.size, odraz.ErrChecksum)
 	}
 	h, ok := fs.(files.Hasher)
 	if !ok {
-		return nil
+		return st.ETag, nil
 	}
 	sum, err := h.SHA256(ctx, target)
 	if errors.Is(err, odraz.ErrUnsupported) {
-		return nil
+		return st.ETag, nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !strings.EqualFold(sum, seen.sum) {
-		return fmt.Errorf("backup: %s does not hold what was sent: %w", target, odraz.ErrChecksum)
+		return "", fmt.Errorf("backup: %s does not hold what was sent: %w", target, odraz.ErrChecksum)
 	}
-	return nil
+	return st.ETag, nil
 }
 
 // safeName returns the base name of name without control characters, split

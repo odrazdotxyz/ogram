@@ -62,7 +62,8 @@ func TestUploadNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Result{ServerPath: "/Photos/ogram/2026/11/IMG_1.jpg", SHA256: sum(data), Size: int64(len(data))}
+	st, _ := d.Stat(ctx, "/Photos/ogram/2026/11/IMG_1.jpg")
+	want := Result{ServerPath: "/Photos/ogram/2026/11/IMG_1.jpg", SHA256: sum(data), ETag: st.ETag, Size: int64(len(data))}
 	if res != want {
 		t.Fatalf("Result = %+v, want %+v", res, want)
 	}
@@ -257,15 +258,78 @@ func (h hasherFS) SHA256(ctx context.Context, p string) (string, error) {
 	return sum(h.FS.Data(p)), nil
 }
 
-func TestVerificationFailureRemovesTheFile(t *testing.T) {
+func TestVerificationFailureIsReportedNotDeleted(t *testing.T) {
 	f := fakefs.New()
 	f.DamageWrites = "IMG_1"
 	d := hasherFS{f}
 	if _, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("content")), nil); !errors.Is(err, odraz.ErrChecksum) {
 		t.Fatalf("err = %v", err)
 	}
-	if f.Has("/Photos/ogram/2026/11/IMG_1.jpg") {
-		t.Fatal("the damaged file was kept")
+	// The file at the name may be another device's (a server whose no-overwrite
+	// check is not atomic): it is never deleted.
+	if !f.Has("/Photos/ogram/2026/11/IMG_1.jpg") {
+		t.Fatal("a file Upload cannot prove is its own was deleted")
+	}
+}
+
+// lateRaceFS lets another device's write land right after ours, as on a
+// server that checks If-None-Match before the body and commits by rename.
+type lateRaceFS struct {
+	*fakefs.FS
+	theirs []byte
+}
+
+func (l lateRaceFS) Write(ctx context.Context, p string, r io.Reader, o files.WriteOptions) error {
+	if err := l.FS.Write(ctx, p, r, o); err != nil {
+		return err
+	}
+	l.FS.Put(p, l.theirs)
+	return nil
+}
+
+func TestOtherDevicesLateWriteIsKept(t *testing.T) {
+	d := lateRaceFS{FS: fakefs.New(), theirs: []byte("the other device's picture")}
+	if _, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("mine")), nil); !errors.Is(err, odraz.ErrChecksum) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := string(d.Data("/Photos/ogram/2026/11/IMG_1.jpg")); got != "the other device's picture" {
+		t.Fatalf("the other device's file is now %q", got)
+	}
+}
+
+func TestVerifyStatErrorDeletesNothing(t *testing.T) {
+	f := fakefs.New()
+	stats := 0
+	f.Before = func(op, p string) error {
+		if op == "stat" && p == "/Photos/ogram/2026/11/IMG_1.jpg" {
+			stats++
+			if stats == 2 { // the read-back
+				return errors.New("network blip")
+			}
+		}
+		return nil
+	}
+	if _, err := Upload(ctx, f, DefaultBase, local(t, "IMG_1.jpg", []byte("x")), nil); err == nil {
+		t.Fatal("no error")
+	}
+	if !f.Has("/Photos/ogram/2026/11/IMG_1.jpg") {
+		t.Fatal("a good upload was deleted after a read-back error")
+	}
+}
+
+func TestResultCarriesTheServerETag(t *testing.T) {
+	d := fakefs.New()
+	res, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("x")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := d.Stat(ctx, res.ServerPath)
+	if res.ETag == "" || res.ETag != st.ETag {
+		t.Fatalf("ETag %q, server %q", res.ETag, st.ETag)
+	}
+	again, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("x")), nil)
+	if err != nil || !again.Skipped || again.ETag != st.ETag {
+		t.Fatalf("skipped: %+v %v", again, err)
 	}
 }
 
@@ -281,13 +345,10 @@ func (s shortFS) Write(ctx context.Context, p string, r io.Reader, o files.Write
 	return nil
 }
 
-func TestShortWriteIsRemoved(t *testing.T) {
+func TestShortWriteIsReported(t *testing.T) {
 	d := shortFS{fakefs.New()}
 	if _, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("0123456789")), nil); !errors.Is(err, odraz.ErrChecksum) {
 		t.Fatalf("err = %v", err)
-	}
-	if d.FS.Has("/Photos/ogram/2026/11/IMG_1.jpg") {
-		t.Fatal("the short file was kept")
 	}
 }
 

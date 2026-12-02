@@ -195,3 +195,37 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestDamagedDataPageStartsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "i.db")
+	ix, err := Open(path)
+	must(t, err)
+	for i := range 3000 {
+		id := fmt.Sprintf("asset-%05d", i)
+		must(t, ix.Put(pair(id, "/Photos/some/longer/folder/"+id+".jpg")))
+	}
+	must(t, ix.Close())
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	must(t, err)
+	st, err := f.Stat()
+	must(t, err)
+	junk := make([]byte, 8<<10)
+	for i := range junk {
+		junk[i] = 0xA5
+	}
+	_, err = f.WriteAt(junk, st.Size()/2)
+	must(t, err)
+	must(t, f.Close())
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v", r)
+		}
+	}()
+	ix = open(t, path)
+	all, err := ix.All()
+	if err != nil || len(all) != 0 {
+		t.Fatalf("All = %d pairs, %v; want a fresh, empty index", len(all), err)
+	}
+	must(t, ix.Put(pair("A", "/x")))
+}

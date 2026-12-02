@@ -274,3 +274,34 @@ func TestThumbnailMissingFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestOneBadSubfolderKeepsTheRest(t *testing.T) {
+	d := fakefs.New()
+	d.Put("/Pictures/a.jpg", []byte("a"))
+	d.Put("/Pictures/bad/x.jpg", []byte("x"))
+	d.Put("/Pictures/good/b.jpg", []byte("b"))
+	choose(t, d, "/Pictures")
+	d.Before = func(op, p string) error {
+		if op == "list" && p == "/Pictures/bad" {
+			return errors.New("503 from an offline external storage")
+		}
+		return nil
+	}
+	list, truncated, err := ListPhotos(ctx, d)
+	if !errors.Is(err, ErrPartial) || truncated {
+		t.Fatalf("err = %v, truncated %v", err, truncated)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list = %+v", list)
+	}
+	// The Photos folder itself failing is an error with no list.
+	d.Before = func(op, p string) error {
+		if op == "list" && p == "/Pictures" {
+			return odraz.ErrPermission
+		}
+		return nil
+	}
+	if list, _, err := ListPhotos(ctx, d); !errors.Is(err, odraz.ErrPermission) || errors.Is(err, ErrPartial) || list != nil {
+		t.Fatalf("root failing: %+v, %v", list, err)
+	}
+}
