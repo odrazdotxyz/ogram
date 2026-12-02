@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/fake_core.dart';
 import 'package:ogram/core/models.dart';
@@ -129,4 +131,34 @@ void main() {
     await Future.wait([first, second]);
     expect(m.sections.single.entries.single.phone!.id, 'second');
   });
+
+  test(
+    'a refresh during a slow one: no error, the later result, the earlier cancelled',
+    () async {
+      final core = FakeCore();
+      final m = TimelineModel(
+        core: core,
+        phone: FakePhoneLibrary(),
+        now: () => now,
+      );
+      final gate = Completer<void>();
+      core.timelineDelay = gate.future;
+      core.timelineResult = Timeline(
+        entries: [phoneOnly('first', DateTime(2026, 12, 3))],
+        partial: false,
+      );
+      final first = m.refresh();
+      await Future<void>.delayed(Duration.zero);
+      core.timelineResult = Timeline(
+        entries: [phoneOnly('second', DateTime(2026, 12, 3))],
+        partial: false,
+      );
+      final second = m.refresh();
+      gate.complete();
+      await Future.wait([first, second]);
+      expect(m.error, isNull);
+      expect(m.sections.single.entries.single.phone!.id, 'second');
+      expect(core.calls.where((c) => c.startsWith('cancel:')), isNotEmpty);
+    },
+  );
 }

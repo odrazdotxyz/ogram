@@ -1,0 +1,137 @@
+// End to end on an Android emulator against a throwaway Nextcloud: run it with
+// tool/e2e_android.sh, which prepares the server and the phone's pictures.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:ogram/app.dart';
+import 'package:ogram/services.dart';
+
+const url = String.fromEnvironment('NEXTCLOUD_URL');
+const user = String.fromEnvironment('NEXTCLOUD_USER');
+const password = String.fromEnvironment('NEXTCLOUD_PASSWORD');
+
+Future<void> pumpUntil(
+  WidgetTester tester,
+  Finder f, {
+  Duration timeout = const Duration(seconds: 60),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 200));
+    if (f.evaluate().isNotEmpty) return;
+  }
+  final shown = tester
+      .widgetList<Text>(find.byType(Text))
+      .map((t) => t.data)
+      .whereType<String>()
+      .toList();
+  throw TestFailure('timed out waiting for $f; the screen shows: $shown');
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('connect Nextcloud, see phone and server pictures together', (
+    tester,
+  ) async {
+    if (url.isEmpty) {
+      markTestSkipped('NEXTCLOUD_URL is not set (run tool/e2e_android.sh)');
+      return;
+    }
+    final semantics = tester.ensureSemantics();
+    final s = await Services.real();
+    if (await s.core.server() != null) {
+      await s.core.removeServer(); // an earlier run
+    }
+    await tester.pumpWidget(OgramApp(services: s));
+    await tester.pump(const Duration(seconds: 1));
+
+    // Settings → Add a connection → Nextcloud with an app password.
+    await tester.tap(find.byTooltip('Settings').first);
+    await pumpUntil(tester, find.text('Add a connection'));
+    await tester.tap(find.text('Add a connection'));
+    await pumpUntil(tester, find.text('Nextcloud'));
+    await tester.tap(find.text('Nextcloud'));
+    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Server address'),
+      url,
+    );
+    await tester.pump();
+    await tester.tap(find.text('Use an app password'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'User name'), user);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'App password'),
+      password,
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Connect'));
+
+    // The Photos folder: /Photos/ogram, where the server-only picture waits.
+    await pumpUntil(tester, find.text('Use /Photos/ogram'));
+    await tester.tap(find.text('Use /Photos/ogram'));
+    await pumpUntil(tester, find.text('Photos'));
+
+    // Back up one of the two phone pictures through the real bridge.
+    final assets = await s.phone.assets();
+    final one = assets.firstWhere((a) => a.name == 'ogram-e2e-phone-1.jpg');
+    final path = await s.phone.exportPath(one.id);
+    expect(path, isNotNull);
+    final res = await s.core.backup(one.withPath(path!), op: 'e2e-backup');
+    expect(res.serverPath, startsWith('/Photos/ogram/'));
+    await s.timeline.refresh();
+    await tester.pump(const Duration(seconds: 1));
+
+    await pumpUntil(
+      tester,
+      find.bySemanticsLabel(RegExp('ogram-e2e-server.jpg, On the server')),
+    );
+    expect(
+      find.bySemanticsLabel(
+        RegExp('ogram-e2e-phone-1.jpg, On phone and server'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('ogram-e2e-phone-2.jpg, On this phone')),
+      findsOneWidget,
+    );
+
+    // Library: both sections.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Library'),
+      ),
+    );
+    await pumpUntil(tester, find.text('On your server'));
+    expect(find.text('On this phone'), findsOneWidget);
+    expect(find.text('Camera'), findsWidgets);
+
+    // Themes.
+    await tester.tap(find.byTooltip('Settings').first);
+    await pumpUntil(tester, find.text('OLED'));
+    await tester.tap(find.text('OLED'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      Theme.of(tester.element(find.text('OLED'))).scaffoldBackgroundColor,
+      const Color(0xFF000000),
+    );
+    await tester.tap(find.text('System'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Remove the connection.
+    await tester.tap(find.text('Remove'));
+    await pumpUntil(tester, find.byType(AlertDialog));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Remove'),
+      ),
+    );
+    await pumpUntil(tester, find.text('Add a connection'));
+    expect(await s.core.server(), isNull);
+    semantics.dispose();
+  });
+}
