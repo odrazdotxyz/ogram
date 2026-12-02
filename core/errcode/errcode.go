@@ -64,15 +64,19 @@ func Of(err error) string {
 	case errors.Is(err, odraz.ErrBlockedByProxy):
 		return Proxy
 	}
-	var ne net.Error
-	if errors.As(err, &ne) && sentinel(err) == "" {
-		return Offline
-	}
-	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) {
-		return Offline
-	}
 	if errors.Is(err, syscall.ENOSPC) {
 		return NoSpace
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ETIMEDOUT) {
+		return Offline
+	}
+	// A network error (net.OpError, url.Error, DNS); a bare syscall.Errno also
+	// has the methods of net.Error, and is not one.
+	var ne net.Error
+	var errno syscall.Errno
+	if errors.As(err, &ne) && !errors.As(err, &errno) && sentinel(err) == "" {
+		return Offline
 	}
 	if c := sentinel(err); c != "" {
 		return c

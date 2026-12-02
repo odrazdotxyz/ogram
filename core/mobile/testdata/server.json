@@ -1,0 +1,8 @@
+{
+  "adapter": "nextcloud",
+  "driveId": "personal",
+  "label": "",
+  "method": "app-password",
+  "ownerId": "alice",
+  "url": "https://cloud.example.org"
+}

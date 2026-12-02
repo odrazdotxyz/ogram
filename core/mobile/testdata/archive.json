@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "archivedAt": "2026-11-30T11:00:00Z",
+      "height": 3,
+      "id": "01J",
+      "mime": "image/jpeg",
+      "modTime": "2026-11-30T10:00:00Z",
+      "name": "old.jpg",
+      "onDrive": true,
+      "originalPath": "/Pictures/old.jpg",
+      "restoredPath": "/Pictures/old.jpg",
+      "sha256": "ab",
+      "size": 5,
+      "taken": "2026-11-30T10:00:00Z",
+      "width": 4
+    }
+  ],
+  "problems": 0,
+  "truncated": false
+}

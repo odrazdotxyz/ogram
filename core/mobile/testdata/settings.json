@@ -1,0 +1,9 @@
+{
+  "base": "/Photos/ogram",
+  "chargingOnly": false,
+  "enabled": false,
+  "folders": [],
+  "trashDays": 30,
+  "videos": false,
+  "wifiOnly": true
+}

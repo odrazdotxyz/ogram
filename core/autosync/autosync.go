@@ -43,7 +43,7 @@ type Settings struct {
 
 // Defaults are the settings before the user changed any.
 func Defaults() Settings {
-	return Settings{WifiOnly: true, Base: backup.DefaultBase, TrashDays: 30}
+	return Settings{WifiOnly: true, Folders: []string{}, Base: backup.DefaultBase, TrashDays: 30}
 }
 
 // LoadSettings reads <dir>/settings.json; missing fields, a missing file and a
@@ -62,6 +62,9 @@ func LoadSettings(dir string) (Settings, error) {
 	}
 	if s.Base == "" {
 		s.Base = backup.DefaultBase
+	}
+	if s.Folders == nil {
+		s.Folders = []string{}
 	}
 	if s.TrashDays < 1 {
 		s.TrashDays = 30
@@ -124,7 +127,7 @@ var running sync.Mutex
 // Run backs up the candidates (see the package doc) and returns the run's
 // status, also saved in the index. budget <= 0 means no limit. A second run
 // while one is going is ErrExists.
-func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress func(done, total int)) (index.Status, error) {
+func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress func(done, total int)) (st index.Status, err error) {
 	if !running.TryLock() {
 		return index.Status{}, fmt.Errorf("autosync: a run is going: %w", odraz.ErrExists)
 	}
@@ -132,7 +135,7 @@ func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	st := index.Status{Started: d.Now().UTC()}
+	st = index.Status{Started: d.Now().UTC()}
 	defer func() {
 		st.Ended = d.Now().UTC()
 		_ = d.Index.SetStatus(st)
