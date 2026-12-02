@@ -28,3 +28,21 @@ jobs:
           done
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+  bind-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run: {working-directory: core}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with: {go-version: '1.26.x', check-latest: true, cache-dependency-path: core/go.sum}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '17'}
+      - name: gomobile bind (Android 8, API 26, every ABI)
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          gomobile bind -target=android -androidapi 26 -o build/ogramcore.aar ./mobile
+          unzip -l build/ogramcore.aar | grep -E 'classes.jar|arm64-v8a/libgojni.so|armeabi-v7a/libgojni.so|x86/libgojni.so|x86_64/libgojni.so'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: ogramcore-aar, path: core/build/ogramcore.aar, retention-days: 7}
