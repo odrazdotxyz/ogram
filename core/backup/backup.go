@@ -18,23 +18,19 @@ import (
 	"path"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
 	"github.com/odrazdotxyz/odraz-go-sdk/files"
 	"github.com/odrazdotxyz/odraz-go-sdk/scaffold"
+	"github.com/odrazdotxyz/ogram/core/names"
 	"github.com/odrazdotxyz/ogram/core/photo"
 )
 
 // DefaultBase is the default upload folder.
 const DefaultBase = "/Photos/ogram"
 
-const (
-	maxName   = 200 // bytes of a file name on the server
-	maxNumber = 99  // the highest "name (N).ext" tried
-	maxExt    = 16  // a longer "extension" is part of the name
-)
+// maxNumber is the highest "name (N).ext" tried.
+const maxNumber = names.MaxNumber
 
 // afterHash is called, in tests, once the local file has been hashed.
 var afterHash func()
@@ -64,7 +60,7 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	stem, ext, err := safeName(a.Name)
+	stem, ext, err := names.Safe(a.Name)
 	if err != nil {
 		return Result{}, err
 	}
@@ -94,7 +90,7 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 			byName[e.Name] = e
 		}
 		for n := 1; n <= maxNumber; n++ {
-			name := numbered(stem, ext, n)
+			name := names.Numbered(stem, ext, n)
 			e, ok := byName[name]
 			if !ok || e.IsDir || e.Size != seen.size {
 				continue
@@ -124,7 +120,7 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 
 	retried := false // a write of this name already met ErrExists once
 	for n := 1; n <= maxNumber; {
-		target := dir + "/" + numbered(stem, ext, n)
+		target := dir + "/" + names.Numbered(stem, ext, n)
 		st, err := fs.Stat(ctx, target)
 		switch {
 		case err == nil:
@@ -327,43 +323,4 @@ func verify(ctx context.Context, fs files.FS, target string, seen seenFile) (str
 		return "", fmt.Errorf("backup: %s does not hold what was sent: %w", target, odraz.ErrChecksum)
 	}
 	return st.ETag, nil
-}
-
-// safeName returns the base name of name without control characters, split
-// into stem and extension. Empty, "." and ".." are ErrInvalidPath.
-func safeName(name string) (stem, ext string, err error) {
-	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
-		name = name[i+1:]
-	}
-	name = strings.ToValidUTF8(name, "")
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, name)
-	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == ".." {
-		return "", "", fmt.Errorf("backup: %q is not a usable file name: %w", name, odraz.ErrInvalidPath)
-	}
-	ext = path.Ext(name)
-	if ext == name || len(ext) > maxExt {
-		ext = ""
-	}
-	return strings.TrimSuffix(name, ext), ext, nil
-}
-
-// numbered is stem+ext for n == 1 and "stem (n)ext" after, cut to maxName
-// bytes by shortening the stem on a character boundary.
-func numbered(stem, ext string, n int) string {
-	suffix := ext
-	if n > 1 {
-		suffix = fmt.Sprintf(" (%d)%s", n, ext)
-	}
-	room := maxName - len(suffix)
-	for len(stem) > room {
-		_, size := utf8.DecodeLastRuneInString(stem)
-		stem = stem[:len(stem)-size]
-	}
-	return stem + suffix
 }
