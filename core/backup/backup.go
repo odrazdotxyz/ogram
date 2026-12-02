@@ -85,13 +85,50 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 		return Result{}, err
 	}
 
+	// The same content may already be there under any number (an earlier one
+	// deleted since): one listing finds it.
+	differs := map[string]bool{} // targets already hashed and found different
+	if kids, err := fs.List(ctx, dir); err == nil {
+		byName := make(map[string]files.Entry, len(kids))
+		for _, e := range kids {
+			byName[e.Name] = e
+		}
+		for n := 1; n <= maxNumber; n++ {
+			name := numbered(stem, ext, n)
+			e, ok := byName[name]
+			if !ok || e.IsDir || e.Size != seen.size {
+				continue
+			}
+			target := dir + "/" + name
+			sum, err := files.SHA256(ctx, fs, target)
+			if err != nil {
+				return Result{}, err
+			}
+			if sum == seen.sum {
+				return Result{ServerPath: target, SHA256: seen.sum, ETag: e.ETag, Size: seen.size, Skipped: true, Renamed: n > 1}, nil
+			}
+			differs[target] = true
+		}
+	} else if ctx.Err() != nil {
+		return Result{}, ctx.Err()
+	}
+
+	// Progress never goes back, even when a retry starts the bytes again.
+	var high int64
+	report := func(done, total int64) {
+		if progress != nil && done > high {
+			high = done
+			progress(done, total)
+		}
+	}
+
 	retried := false // a write of this name already met ErrExists once
 	for n := 1; n <= maxNumber; {
 		target := dir + "/" + numbered(stem, ext, n)
 		st, err := fs.Stat(ctx, target)
 		switch {
 		case err == nil:
-			if !st.IsDir && st.Size == seen.size {
+			if !st.IsDir && st.Size == seen.size && !differs[target] {
 				sum, err := files.SHA256(ctx, fs, target)
 				if err != nil {
 					return Result{}, err
@@ -105,7 +142,7 @@ func Upload(ctx context.Context, fs files.FS, base string, a photo.Asset, progre
 		case !errors.Is(err, odraz.ErrNotFound):
 			return Result{}, err
 		}
-		err = write(ctx, fs, target, a.Path, seen, progress)
+		err = write(ctx, fs, target, a.Path, seen, report)
 		if errors.Is(err, odraz.ErrExists) {
 			// Another device was first: look at what it wrote. If the name is
 			// still taken but not visible (a server that folds case), move on.

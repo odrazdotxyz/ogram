@@ -17,7 +17,7 @@ can bind it into the app; the bridge to Dart comes with a later part.
   time first. It is a pure function: no I/O, and the same result whatever the order of its input.
 - `library` reads the server side: the Photos folder from the drive manifest (`/.odraz/manifest.json`, shared with
   the web UI), the pictures and videos in it, and thumbnails (the server's preview, else the file shrunk to 512 px).
-  It never writes over a manifest it cannot read, never lists the reserved `/.odraz` folder, and caps what it reads.
+  Thumbnails made from the file run at most two at a time. It never writes over a manifest it cannot read, never lists the reserved `/.odraz` folder, and caps what it reads.
   A subfolder that cannot be listed is skipped and reported (`ErrPartial`) with the rest of the list.
 - `backup` uploads a phone file to `<base>/YYYY/MM` (default `/Photos/ogram`). It never overwrites: a name taken by
   other content gets `name (2).ext`, the same content is skipped, and the upload is read back (size, and the stored
@@ -27,4 +27,5 @@ can bind it into the app; the bridge to Dart comes with a later part.
 Favorites are the SDK's `scaffold/favorites`; the archive is `archive-companion`'s.
 
 Checks, in this folder: `gofmt -l .`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build ./...`,
-`GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./...`. The tests need no servers.
+`GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./...` (CI also builds android/arm, 386, amd64 and ios/arm64,
+amd64, and runs the tests as 32-bit). The tests need no servers.

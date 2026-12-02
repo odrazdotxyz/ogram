@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/odrazdotxyz/archive-companion/fakefs"
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
@@ -303,5 +306,79 @@ func TestOneBadSubfolderKeepsTheRest(t *testing.T) {
 	}
 	if list, _, err := ListPhotos(ctx, d); !errors.Is(err, odraz.ErrPermission) || errors.Is(err, ErrPartial) || list != nil {
 		t.Fatalf("root failing: %+v, %v", list, err)
+	}
+}
+
+// failingPreviewFS answers every preview with a server error.
+type failingPreviewFS struct{ *fakefs.FS }
+
+func (failingPreviewFS) Preview(ctx context.Context, path string, w, h int) (io.ReadCloser, string, error) {
+	return nil, "", errors.New("500 internal server error")
+}
+
+func TestThumbnailFallsBackOnAPreviewError(t *testing.T) {
+	d := failingPreviewFS{fakefs.New()}
+	d.Put("/P/a.png", pngOf(100, 50))
+	if _, ct, err := Thumbnail(ctx, d, "/P/a.png", 256); err != nil || ct != "image/jpeg" {
+		t.Fatalf("%q %v", ct, err)
+	}
+}
+
+func TestThumbnailRefusesTheReservedFolder(t *testing.T) {
+	d := &previewFS{FS: fakefs.New()}
+	d.Put("/.odraz/x.png", pngOf(10, 10))
+	for _, p := range []string{"/.odraz/x.png", "/.ODRAZ/x.png"} {
+		if _, _, err := Thumbnail(ctx, d, p, 256); !errors.Is(err, odraz.ErrInvalidPath) {
+			t.Errorf("%s: err = %v", p, err)
+		}
+	}
+	if d.calls.Load() != 0 || d.Reads("/.odraz/x.png") != 0 {
+		t.Fatal("the reserved folder was read")
+	}
+}
+
+func TestFallbackThumbnailsAreBounded(t *testing.T) {
+	d := &previewFS{FS: fakefs.New()}
+	for i := range 8 {
+		d.Put(fmt.Sprintf("/P/%d.png", i), pngOf(300, 300))
+	}
+	var now, peak atomic.Int32
+	d.Before = func(op, p string) error {
+		if op == "read" {
+			n := now.Add(1)
+			for {
+				old := peak.Load()
+				if n <= old || peak.CompareAndSwap(old, n) {
+					break
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+			now.Add(-1)
+		}
+		return nil
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, _, err := Thumbnail(ctx, d, fmt.Sprintf("/P/%d.png", i), 256); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if p := peak.Load(); p > MaxFallbacks {
+		t.Fatalf("%d fallback reads at once, want at most %d", p, MaxFallbacks)
+	}
+}
+
+func TestUnreadableManifestListsNothing(t *testing.T) {
+	d := fakefs.New()
+	d.Put("/Pictures/a.jpg", []byte("a"))
+	d.Put(manifest.Path, []byte("{not json"))
+	list, truncated, err := ListPhotos(ctx, d)
+	if len(list) != 0 || truncated || !errors.Is(err, manifest.ErrUnreadable) {
+		t.Fatalf("%+v %v %v", list, truncated, err)
 	}
 }

@@ -22,11 +22,18 @@ import (
 	"github.com/odrazdotxyz/ogram/core/photo"
 )
 
+// MaxFallbacks is how many thumbnails are made from the file at once (each
+// holds up to 64 MiB in memory while it is read and decoded).
+const MaxFallbacks = 2
+
 // MaxPhotos is the most pictures ListPhotos returns.
 const MaxPhotos = 100000
 
 // maxPhotos is MaxPhotos; tests lower it.
 var maxPhotos = MaxPhotos
+
+// fallbackSlots bounds the thumbnails made from the file.
+var fallbackSlots = make(chan struct{}, MaxFallbacks)
 
 const (
 	// maxOriginal is the largest file read to make a thumbnail.
@@ -105,7 +112,10 @@ var ErrPartial = errors.New("library: some folders could not be listed")
 
 // ListPhotos walks the Photos folder and returns its pictures and videos,
 // skipping folders whose name starts with ".". It stops at MaxPhotos and
-// reports truncated. No folder chosen gives an empty list. A subfolder that
+// reports truncated. No folder chosen gives an empty list. An unreadable or
+// newer manifest gives an empty list and an error matching
+// manifest.ErrUnreadable, so the app can say why (the drive is browsed as if
+// no folder were chosen, and the manifest is never written). A subfolder that
 // cannot be listed is skipped: the list holds the rest and the error matches
 // ErrPartial. The Photos folder itself failing is an error with no list.
 // Favorite is left false: favorites are the drive's markers (scaffold/favorites).
@@ -178,14 +188,18 @@ func kindOf(name, mime string) photo.Kind {
 }
 
 // Thumbnail returns a small picture of the file at path. maxEdge is clamped to
-// 64..1024 and asked of the server's preview when it has one; otherwise an
-// image file of at most 64 MiB is read and shrunk to a JPEG of at most 512
-// pixels. A file that is not an image, a video the server cannot preview, a
+// 64..1024 and asked of the server's preview when it has one; without one, or
+// when the server fails to make it, an image file of at most 64 MiB is read and
+// shrunk to a JPEG of at most 512 pixels, at most MaxFallbacks at a time. A
+// path in the reserved folder is ErrInvalidPath. A file that is not an image, a video the server cannot preview, a
 // file too big or one that cannot be decoded gives ErrUnsupported.
 func Thumbnail(ctx context.Context, fs files.FS, path string, maxEdge int) ([]byte, string, error) {
 	p, err := files.CleanPath(path)
 	if err != nil {
 		return nil, "", err
+	}
+	if scaffold.Inside(p) {
+		return nil, "", fmt.Errorf("library: %s is in the reserved folder: %w", p, odraz.ErrInvalidPath)
 	}
 	edge := min(max(maxEdge, minEdge), maxEdgeLimit)
 	rc, ct, err := files.Preview(ctx, fs, p, edge, edge)
@@ -199,8 +213,16 @@ func Thumbnail(ctx context.Context, fs files.FS, path string, maxEdge int) ([]by
 			return nil, "", ctx.Err()
 		}
 		// a broken preview: fall back to the file
-	} else if !errors.Is(err, odraz.ErrUnsupported) {
-		return nil, "", err
+	} else if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	// No preview, or the server failed to make one: make it from the file.
+
+	select {
+	case fallbackSlots <- struct{}{}:
+		defer func() { <-fallbackSlots }()
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
 	}
 
 	st, err := fs.Stat(ctx, p)

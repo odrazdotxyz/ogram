@@ -393,3 +393,53 @@ func TestNameTakenButNotVisibleMovesOn(t *testing.T) {
 		t.Fatalf("Result = %+v, %v", res, err)
 	}
 }
+
+// partialRaceFS reads part of the body before it finds the name taken, as a
+// server answering 412 mid-upload.
+type partialRaceFS struct {
+	*fakefs.FS
+	done bool
+}
+
+func (p *partialRaceFS) Write(ctx context.Context, path string, r io.Reader, o files.WriteOptions) error {
+	if !p.done {
+		p.done = true
+		io.CopyN(io.Discard, r, o.Size/2)
+		p.FS.Put(path, []byte("theirs"))
+		return odraz.ErrExists
+	}
+	return p.FS.Write(ctx, path, r, o)
+}
+
+func TestProgressNeverGoesBackAfterARetry(t *testing.T) {
+	d := &partialRaceFS{FS: fakefs.New()}
+	data := bytes.Repeat([]byte("z"), 200000)
+	var last int64
+	back := false
+	res, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", data), func(done, total int64) {
+		if done < last {
+			back = true
+		}
+		last = done
+	})
+	if err != nil || !res.Renamed {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if back || last != int64(len(data)) {
+		t.Fatalf("progress went back: %v, ended at %d", back, last)
+	}
+}
+
+func TestSameContentUnderALaterNumberIsFound(t *testing.T) {
+	d := fakefs.New()
+	dir := "/Photos/ogram/2026/11/"
+	d.Put(dir+"IMG_1.jpg", []byte("theirs"))
+	d.Put(dir+"IMG_1 (3).jpg", []byte("mine")) // "(2)" was deleted since
+	res, err := Upload(ctx, d, DefaultBase, local(t, "IMG_1.jpg", []byte("mine")), nil)
+	if err != nil || !res.Skipped || res.ServerPath != dir+"IMG_1 (3).jpg" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if d.Has(dir + "IMG_1 (2).jpg") {
+		t.Fatal("a duplicate was uploaded")
+	}
+}
