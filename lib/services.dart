@@ -1,15 +1,31 @@
 import 'package:flutter/widgets.dart';
 
-/// What the app's widgets use: the core, the phone's library, the settings.
-/// Tests build it with [Services.fake]; the app with [Services.real].
+import 'core/channel_core.dart';
+import 'core/core.dart';
+import 'core/fake_core.dart';
+import 'theme/appearance.dart';
+
+/// What the app's widgets use: the core, the settings and, from the
+/// following tasks, the phone's library. Tests build it with [Services.fake];
+/// the app with [Services.real].
 class Services {
-  Services._();
+  Services({required this.core, required this.appearance});
 
   /// Services over fakes, for tests.
-  factory Services.fake() => Services._();
+  factory Services.fake({
+    Appearance appearance = Appearance.dark,
+    Core? core,
+  }) => Services(
+    core: core ?? FakeCore(),
+    appearance: AppearanceSetting.memory(appearance),
+  );
 
-  /// The real services (filled in by the following tasks).
-  factory Services.real() => Services._();
+  /// The real services.
+  static Future<Services> real() async =>
+      Services(core: ChannelCore(), appearance: await AppearanceSetting.load());
+
+  final Core core;
+  final AppearanceSetting appearance;
 
   /// The services of the app around [context].
   static Services of(BuildContext context) =>
