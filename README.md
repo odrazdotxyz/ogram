@@ -1,0 +1,16 @@
+# ogram
+
+The Odraz photo gallery for iOS and Android: your phone's pictures and the pictures on your own OpenCloud, Nextcloud
+or WebDAV server in one timeline, with backup to your server, archiving to your own S3 storage, favorites, folders
+and a trash. Nothing goes through a service of ours.
+
+**Status:** not started. The design is written; the first code is the Go core.
+
+- Design: `specs/2026-12-02-ogram-design.md` in the (private) planning repository.
+- The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
+  [archive-companion](https://github.com/odrazdotxyz/archive-companion); the app is Flutter.
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE). The logos and brand assets (from the Odraz brand kit) are CC BY-ND 4.0 and are
+not covered by it.

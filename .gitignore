@@ -1,0 +1,25 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins*
+.packages
+build/
+*.iml
+.idea/
+# Android
+android/.gradle/
+android/local.properties
+android/app/libs/*.aar
+*.jks
+key.properties
+# iOS
+ios/Pods/
+ios/Frameworks/
+ios/.symlinks/
+xcuserdata/
+# Go
+/core/bin/
+*.test
+*.out
+# local tooling
+.superpowers/
+.DS_Store
