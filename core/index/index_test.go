@@ -2,6 +2,7 @@ package index
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	odraz "github.com/odrazdotxyz/odraz-go-sdk"
 	"go.etcd.io/bbolt"
 )
 
@@ -298,5 +300,44 @@ func TestResetClearsSyncRecords(t *testing.T) {
 	}
 	if s, _ := ix.Status(); s != (Status{}) {
 		t.Fatal("status kept")
+	}
+}
+
+func TestPutAtRefusesAnOlderGeneration(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	gen, err := ix.Generation()
+	must(t, err)
+	must(t, ix.PutAt(gen, pair("A", "/a")))
+	must(t, ix.Reset()) // the server was removed meanwhile
+	if err := ix.PutAt(gen, pair("B", "/b")); !errors.Is(err, odraz.ErrChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	if all, _ := ix.All(); len(all) != 0 {
+		t.Fatalf("a pair of the old server was stored: %+v", all)
+	}
+	gen2, _ := ix.Generation()
+	if gen2 == gen {
+		t.Fatal("Reset did not change the generation")
+	}
+	must(t, ix.PutAt(gen2, pair("B", "/b")))
+}
+
+func TestDeclined(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	if d, _ := ix.Declined("A"); d {
+		t.Fatal("declined from the start")
+	}
+	must(t, ix.Decline("A"))
+	if d, _ := ix.Declined("A"); !d {
+		t.Fatal("not declined")
+	}
+	must(t, ix.Put(pair("A", "/a"))) // a manual backup clears it
+	if d, _ := ix.Declined("A"); d {
+		t.Fatal("still declined after a pair was stored")
+	}
+	must(t, ix.Decline("B"))
+	must(t, ix.Reset())
+	if d, _ := ix.Declined("B"); d {
+		t.Fatal("Reset kept a declined record")
 	}
 }

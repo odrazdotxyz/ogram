@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/url"
 	"syscall"
 
 	archive "github.com/odrazdotxyz/archive-companion"
@@ -60,6 +61,11 @@ func Of(err error) string {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return Cancelled
 	case errors.Is(err, odraz.ErrAuth):
+		// The SDK wraps a token refresh that failed for want of a network in
+		// ErrAuth too: that is not a sign-in to redo.
+		if transport(err) {
+			return Offline
+		}
 		return Auth
 	case errors.Is(err, odraz.ErrBlockedByProxy):
 		return Proxy
@@ -71,17 +77,32 @@ func Of(err error) string {
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ETIMEDOUT) {
 		return Offline
 	}
-	// A network error (net.OpError, url.Error, DNS); a bare syscall.Errno also
-	// has the methods of net.Error, and is not one.
-	var ne net.Error
-	var errno syscall.Errno
-	if errors.As(err, &ne) && !errors.As(err, &errno) && sentinel(err) == "" {
+	if transport(err) && sentinel(err) == "" {
 		return Offline
 	}
 	if c := sentinel(err); c != "" {
 		return c
 	}
 	return Other
+}
+
+// transport reports a network failure in err's chain: a net.OpError, a DNS
+// error, a url.Error. A bare syscall.Errno also has the methods of net.Error,
+// and is not one.
+func transport(err error) bool {
+	var op *net.OpError
+	var dns *net.DNSError
+	var ue *url.Error
+	if errors.As(err, &op) || errors.As(err, &dns) {
+		return true
+	}
+	if errors.As(err, &ue) {
+		var errno syscall.Errno
+		return !errors.As(ue.Err, &errno) || errors.Is(ue.Err, syscall.ECONNREFUSED)
+	}
+	var ne net.Error
+	var errno syscall.Errno
+	return errors.As(err, &ne) && !errors.As(err, &errno)
 }
 
 func sentinel(err error) string {

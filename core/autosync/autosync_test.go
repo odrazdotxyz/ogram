@@ -330,3 +330,70 @@ func TestSettingsDefaultsAndUnknownFields(t *testing.T) {
 		t.Fatalf("reloaded = %+v", s)
 	}
 }
+
+func TestDeclinedIsLeftAlone(t *testing.T) {
+	src := newSource(t)
+	src.add("a", "a.jpg", "Camera", photo.Image, t0, "a")
+	dp, _, ix := deps(t, src)
+	if err := ix.Decline("a"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := Run(ctx, dp, on(), 0, nil); st.Uploaded != 0 || len(src.opened) != 0 {
+		t.Fatalf("a declined picture was backed up: %+v", st)
+	}
+}
+
+// failingList cannot list the phone's pictures.
+type failingList struct{ *fakeSource }
+
+func (failingList) List(context.Context) ([]photo.Asset, error) {
+	return nil, errors.New("photo library permission revoked")
+}
+
+func TestListFailureSaysSo(t *testing.T) {
+	dp, _, ix := deps(t, failingList{newSource(t)})
+	st, err := Run(ctx, dp, on(), 0, nil)
+	if err == nil || st.Stopped != "source" {
+		t.Fatalf("status %+v, err %v", st, err)
+	}
+	if saved, _ := ix.Status(); saved.Stopped != "source" {
+		t.Fatalf("saved = %+v", saved)
+	}
+}
+
+func TestFailuresOfGonePicturesArePruned(t *testing.T) {
+	src := newSource(t)
+	src.add("a", "a.jpg", "Camera", photo.Image, t0, "a")
+	dp, _, ix := deps(t, src)
+	ix.Fail("gone", "checksum", t0)
+	ix.Fail("a", "checksum", t0.Add(time.Hour)) // a is still on the phone, waiting
+	Run(ctx, dp, on(), 0, nil)
+	fs, _ := ix.Failures()
+	if len(fs) != 1 || fs[0].AssetID != "a" {
+		t.Fatalf("failures = %+v", fs)
+	}
+}
+
+// resetSource removes the server (Reset) while a picture is being exported.
+type resetSource struct {
+	*fakeSource
+	ix *index.Index
+}
+
+func (r resetSource) Open(ctx context.Context, id string) (photo.Asset, error) {
+	r.ix.Reset()
+	return r.fakeSource.Open(ctx, id)
+}
+
+func TestServerRemovedDuringARunLeavesNoPair(t *testing.T) {
+	inner := newSource(t)
+	inner.add("a", "a.jpg", "Camera", photo.Image, t0, "a")
+	rs := resetSource{fakeSource: inner}
+	dp, _, ix := deps(t, rs)
+	rs.ix = ix
+	dp.Source = rs
+	Run(ctx, dp, on(), 0, nil)
+	if all, _ := ix.All(); len(all) != 0 {
+		t.Fatalf("a pair of the removed server was stored: %+v", all)
+	}
+}

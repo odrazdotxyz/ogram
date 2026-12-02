@@ -290,3 +290,62 @@ func TestConfirm(t *testing.T) {
 		t.Fatalf("pair = %+v", p)
 	}
 }
+
+func starredAt(t *testing.T, d files.FS, path string) bool {
+	t.Helper()
+	marks, _, err := favorites.List(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := d.Stat(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return favorites.Starred(marks, path, st.Size, "")
+}
+
+func TestMoveKeepsTheStar(t *testing.T) {
+	f := fakefs.New()
+	d := moveFS{f}
+	f.Put("/P/a.jpg", []byte("content"))
+	if _, err := Star(ctx, d, nil, "/P/a.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	to, err := Move(ctx, d, nil, "/P/a.jpg", "/Album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !starredAt(t, d, to) {
+		t.Fatal("the star was lost by moving the picture in ogram")
+	}
+}
+
+func TestStarAgainAfterAMoveElsewhere(t *testing.T) {
+	d := fakefs.New()
+	d.Put("/P/a.jpg", []byte("content"))
+	if _, err := Star(ctx, d, nil, "/P/a.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	d.Put("/Album/a.jpg", []byte("content")) // moved with another tool
+	d.Delete(ctx, "/P/a.jpg", false)
+	if _, err := Star(ctx, d, nil, "/Album/a.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if !starredAt(t, d, "/Album/a.jpg") {
+		t.Fatal("starring again did not take")
+	}
+}
+
+func TestDeleteDeclinesThePhonePicture(t *testing.T) {
+	d := fakefs.New()
+	ix := newIndex(t)
+	d.Put("/P/a.jpg", []byte("v1"))
+	st, _ := d.Stat(ctx, "/P/a.jpg")
+	ix.Put(index.Pair{AssetID: "a1", ServerPath: "/P/a.jpg"})
+	if err := Delete(ctx, d, ix, "/P/a.jpg", st.ETag); err != nil {
+		t.Fatal(err)
+	}
+	if dec, _ := ix.Declined("a1"); !dec {
+		t.Fatal("the phone picture will be backed up again")
+	}
+}

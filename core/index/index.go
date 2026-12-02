@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"time"
 
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
@@ -34,7 +35,9 @@ var (
 	bAssets = []byte("assets")
 	bPaths  = []byte("paths")
 	bFails  = []byte("failures")
+	bDecl   = []byte("declined")
 	kStatus = []byte("syncStatus")
+	kGen    = []byte("generation")
 	kSchema = []byte("schema")
 )
 
@@ -131,7 +134,7 @@ func prepare(db *bbolt.DB) (err error) {
 		} else if string(meta.Get(kSchema)) != schema {
 			return errForeign
 		}
-		for _, name := range [][]byte{bAssets, bPaths, bFails} {
+		for _, name := range [][]byte{bAssets, bPaths, bFails, bDecl} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return err
 			}
@@ -157,11 +160,43 @@ func (ix *Index) Put(p Pair) (err error) {
 	if p.AssetID == "" || p.ServerPath == "" {
 		return fmt.Errorf("index: a pair needs an asset id and a server path: %w", odraz.ErrInvalidPath)
 	}
+	return ix.put(p, nil)
+}
+
+// PutAt is Put, unless the index was Reset since Generation returned gen
+// (the server was removed meanwhile): then nothing is stored (ErrChanged).
+func (ix *Index) PutAt(gen uint64, p Pair) (err error) {
+	defer guard(&err)
+	return ix.put(p, &gen)
+}
+
+// Generation changes each time the index is Reset.
+func (ix *Index) Generation() (gen uint64, err error) {
+	defer guard(&err)
+	err = ix.db.View(func(tx *bbolt.Tx) error { gen = generation(tx.Bucket(bMeta)); return nil })
+	return gen, err
+}
+
+func generation(meta *bbolt.Bucket) uint64 {
+	n, _ := strconv.ParseUint(string(meta.Get(kGen)), 10, 64)
+	return n
+}
+
+func (ix *Index) put(p Pair, gen *uint64) error {
+	if p.AssetID == "" || p.ServerPath == "" {
+		return fmt.Errorf("index: a pair needs an asset id and a server path: %w", odraz.ErrInvalidPath)
+	}
 	val, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	return ix.db.Update(func(tx *bbolt.Tx) error {
+		if gen != nil && generation(tx.Bucket(bMeta)) != *gen {
+			return fmt.Errorf("index: the server changed meanwhile: %w", odraz.ErrChanged)
+		}
+		if err := tx.Bucket(bDecl).Delete([]byte(p.AssetID)); err != nil {
+			return err
+		}
 		assets, paths := tx.Bucket(bAssets), tx.Bucket(bPaths)
 		if old, ok, err := get(assets, p.AssetID); err != nil {
 			return err
@@ -226,7 +261,7 @@ func (ix *Index) Delete(assetID string) (err error) {
 func (ix *Index) Reset() (err error) {
 	defer guard(&err)
 	return ix.db.Update(func(tx *bbolt.Tx) error {
-		for _, name := range [][]byte{bAssets, bPaths, bFails} {
+		for _, name := range [][]byte{bAssets, bPaths, bFails, bDecl} {
 			if err := tx.DeleteBucket(name); err != nil {
 				return err
 			}
@@ -234,8 +269,27 @@ func (ix *Index) Reset() (err error) {
 				return err
 			}
 		}
-		return tx.Bucket(bMeta).Delete(kStatus)
+		meta := tx.Bucket(bMeta)
+		if err := meta.Put(kGen, []byte(strconv.FormatUint(generation(meta)+1, 10))); err != nil {
+			return err
+		}
+		return meta.Delete(kStatus)
 	})
+}
+
+// Decline records that the user removed the server copy of a phone picture:
+// automatic sync leaves it alone until a pair is stored again (a manual
+// backup).
+func (ix *Index) Decline(assetID string) (err error) {
+	defer guard(&err)
+	return ix.db.Update(func(tx *bbolt.Tx) error { return tx.Bucket(bDecl).Put([]byte(assetID), []byte{1}) })
+}
+
+// Declined reports whether the asset was declined.
+func (ix *Index) Declined(assetID string) (d bool, err error) {
+	defer guard(&err)
+	err = ix.db.View(func(tx *bbolt.Tx) error { d = tx.Bucket(bDecl).Get([]byte(assetID)) != nil; return nil })
+	return d, err
 }
 
 // Failure is an asset whose backup failed: how often, the last error's code,
@@ -291,7 +345,9 @@ func (ix *Index) ClearFailure(assetID string) (err error) {
 }
 
 // Status is the outcome of the last sync run. Stopped says why it ended early:
-// "" (it did not), "budget", "offline", "auth", "cancelled" or "no_server".
+// "" (it did not), "budget", "offline", "auth", "cancelled", "no_server" (none
+// connected, or removed during the run), "source" (the phone's pictures could
+// not be listed), or another error code of package errcode.
 type Status struct {
 	Started, Ended                  time.Time
 	Uploaded, Skipped, Failed, Left int

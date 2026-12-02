@@ -46,10 +46,12 @@ type App struct {
 	trash       *trash.Trash
 	thumbs      *thumbs.Cache
 
-	mu    sync.Mutex // the opened server and archive
-	fs    files.FS
-	srv   connect.Server
-	vault *vault.Vault
+	opening chan struct{} // one opening of the server at a time; waiting honours ctx
+	mu      sync.Mutex    // the fields below
+	conn    uint64        // changes when a connection changes
+	fs      files.FS
+	srv     connect.Server
+	vault   *vault.Vault
 }
 
 // Open opens the core on its data and cache folders (created if missing). A
@@ -64,7 +66,7 @@ func Open(dataDir, cacheDir string, store accounts.SecretStore) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{data: dataDir, cache: cacheDir, store: store, ix: ix}
+	a := &App{data: dataDir, cache: cacheDir, store: store, ix: ix, opening: make(chan struct{}, 1)}
 	fail := func(err error) (*App, error) { ix.Close(); return nil, err }
 	if a.book, err = connect.Load(dataDir); err != nil {
 		return fail(err)
@@ -85,21 +87,51 @@ func (a *App) Close() error { return a.ix.Close() }
 func (a *App) forget() {
 	a.mu.Lock()
 	a.fs, a.vault, a.srv = nil, nil, connect.Server{}
+	a.conn++
 	a.mu.Unlock()
 }
 
-// server returns the connected server's drive, opening it once.
+// lockOpening waits for the right to open, or for ctx to end.
+func (a *App) lockOpening(ctx context.Context) error {
+	select {
+	case a.opening <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *App) unlockOpening() { <-a.opening }
+
+// server returns the connected server's drive, opening it once. The network
+// work runs outside the mutex; a caller waiting for another's opening gives up
+// when its ctx ends.
 func (a *App) server(ctx context.Context) (files.FS, connect.Server, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.fs != nil {
-		return a.fs, a.srv, nil
+	fs, srv := a.fs, a.srv
+	a.mu.Unlock()
+	if fs != nil {
+		return fs, srv, nil
+	}
+	if err := a.lockOpening(ctx); err != nil {
+		return nil, connect.Server{}, err
+	}
+	defer a.unlockOpening()
+	a.mu.Lock()
+	fs, srv, conn := a.fs, a.srv, a.conn
+	a.mu.Unlock()
+	if fs != nil {
+		return fs, srv, nil
 	}
 	fs, srv, err := connect.OpenServer(ctx, a.book, a.store)
 	if err != nil {
 		return nil, connect.Server{}, err
 	}
-	a.fs, a.srv = fs, srv
+	a.mu.Lock()
+	if a.conn == conn {
+		a.fs, a.srv = fs, srv
+	}
+	a.mu.Unlock()
 	return fs, srv, nil
 }
 
@@ -110,15 +142,30 @@ func (a *App) archive(ctx context.Context) (*vault.Vault, error) {
 		return nil, err
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.vault != nil {
-		return a.vault, nil
+	v, conn := a.vault, a.conn
+	a.mu.Unlock()
+	if v != nil {
+		return v, nil
 	}
-	v, err := vault.Open(ctx, a.book, a.store, fs, srv)
+	if err := a.lockOpening(ctx); err != nil {
+		return nil, err
+	}
+	defer a.unlockOpening()
+	a.mu.Lock()
+	v = a.vault
+	a.mu.Unlock()
+	if v != nil {
+		return v, nil
+	}
+	v, err = vault.Open(ctx, a.book, a.store, fs, srv)
 	if err != nil {
 		return nil, err
 	}
-	a.vault = v
+	a.mu.Lock()
+	if a.conn == conn {
+		a.vault = v
+	}
+	a.mu.Unlock()
 	return v, nil
 }
 
@@ -155,10 +202,31 @@ func (a *App) CancelLogin(ctx context.Context) error { return connect.CancelLogi
 // Server returns the connected server.
 func (a *App) Server() (connect.Server, bool) { return a.book.Server() }
 
-// RemoveServer forgets the server, its secrets and the index.
+// RemoveServer forgets the server, its secrets, the index and the caches of
+// its files.
 func (a *App) RemoveServer(ctx context.Context) error {
 	defer a.forget()
-	return connect.RemoveServer(ctx, a.book, a.store, a.ix)
+	if err := connect.RemoveServer(ctx, a.book, a.store, a.ix); err != nil {
+		return err
+	}
+	return a.clearCaches()
+}
+
+// clearCaches removes the thumbnails and downloads of the server's files.
+func (a *App) clearCaches() error {
+	var errs []error
+	for _, d := range []string{"thumbs", "downloads"} {
+		dir := filepath.Join(a.cache, d)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, e := range entries {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // SuggestTarget is the S3 storage the web UI remembered on the drive.
@@ -318,11 +386,15 @@ func (a *App) Backup(ctx context.Context, p photo.Asset, progress func(done, tot
 	if err != nil {
 		return backup.Result{}, err
 	}
+	gen, err := a.ix.Generation()
+	if err != nil {
+		return backup.Result{}, err
+	}
 	res, err := backup.Upload(ctx, fs, s.Base, p, progress)
 	if err != nil {
 		return res, err
 	}
-	return res, a.ix.Put(index.Pair{AssetID: p.ID, ServerPath: res.ServerPath, SHA256: res.SHA256,
+	return res, a.ix.PutAt(gen, index.Pair{AssetID: p.ID, ServerPath: res.ServerPath, SHA256: res.SHA256,
 		ETag: res.ETag, Size: res.Size, SyncedAt: time.Now().UTC()})
 }
 
@@ -452,22 +524,42 @@ func (a *App) Settings() (autosync.Settings, error)  { return autosync.LoadSetti
 func (a *App) SetSettings(s autosync.Settings) error { return autosync.SaveSettings(a.data, s) }
 func (a *App) SyncStatus() (index.Status, error)     { return a.ix.Status() }
 
-// Sync runs automatic sync once with the saved settings.
+// Sync runs automatic sync once with the saved settings, within budget (0:
+// no limit), opening the server included.
 func (a *App) Sync(ctx context.Context, src autosync.Source, budget time.Duration, progress func(done, total int)) (index.Status, error) {
 	s, err := autosync.LoadSettings(a.data)
 	if err != nil {
 		return index.Status{}, err
 	}
-	fs, _, err := a.server(ctx)
-	if err != nil && !errors.Is(err, odraz.ErrNotFound) {
-		// The server cannot be opened (a revoked password, no network): the
-		// saved status says why, as a run that stopped at once.
-		now := time.Now().UTC()
-		st := index.Status{Started: now, Ended: now, Stopped: errcode.Of(err)}
-		if serr := a.ix.SetStatus(st); serr != nil {
-			return st, serr
-		}
-		return st, nil
+	start := time.Now()
+	openCtx := ctx
+	if budget > 0 {
+		var cancel context.CancelFunc
+		openCtx, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
 	}
-	return autosync.Run(ctx, autosync.Deps{FS: fs, Index: a.ix, Source: src}, s, budget, progress)
+	fs, _, err := a.server(openCtx)
+	if err != nil && !errors.Is(err, odraz.ErrNotFound) {
+		// The server cannot be opened (a revoked password, no network, no
+		// time left): the saved status says why, as a run that stopped at once.
+		code := errcode.Of(err)
+		switch {
+		case ctx.Err() != nil:
+			code = "cancelled"
+		case openCtx.Err() != nil:
+			code = "budget"
+		}
+		now := time.Now().UTC()
+		st := index.Status{Started: now, Ended: now, Stopped: code}
+		return st, a.ix.SetStatus(st)
+	}
+	left := time.Duration(0)
+	if budget > 0 {
+		if left = budget - time.Since(start); left <= 0 {
+			now := time.Now().UTC()
+			st := index.Status{Started: now, Ended: now, Stopped: "budget"}
+			return st, a.ix.SetStatus(st)
+		}
+	}
+	return autosync.Run(ctx, autosync.Deps{FS: fs, Index: a.ix, Source: src}, s, left, progress)
 }

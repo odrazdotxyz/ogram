@@ -76,11 +76,9 @@ func decodeAssets(raw string) ([]photo.Asset, error) {
 	}
 	out := make([]photo.Asset, 0, len(in))
 	for _, a := range in {
-		x, err := a.asset()
-		if err != nil {
-			return nil, err
+		if x, err := a.asset(); err == nil { // a bad item is skipped, not fatal
+			out = append(out, x)
 		}
-		out = append(out, x)
 	}
 	return out, nil
 }

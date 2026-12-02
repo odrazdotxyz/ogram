@@ -126,7 +126,10 @@ var running sync.Mutex
 
 // Run backs up the candidates (see the package doc) and returns the run's
 // status, also saved in the index. budget <= 0 means no limit. A second run
-// while one is going is ErrExists.
+// while one is going is ErrExists. Pictures whose server copy the user
+// removed (index.Decline) are left alone. Run does not look at
+// Settings.Enabled: "Sync now" runs whatever it says, and the app's scheduler
+// starts automatic runs only when it is on.
 func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress func(done, total int)) (st index.Status, err error) {
 	if !running.TryLock() {
 		return index.Status{}, fmt.Errorf("autosync: a run is going: %w", odraz.ErrExists)
@@ -162,13 +165,19 @@ func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress
 		return true
 	}
 
+	gen, err := d.Index.Generation()
+	if err != nil {
+		return st, err
+	}
 	assets, err := d.Source.List(runCtx)
 	if err != nil {
 		if !stopNow() {
+			st.Stopped = "source" // the phone's pictures could not be listed
 			return st, err
 		}
 		return st, nil
 	}
+	pruneFailures(d.Index, assets)
 	cands, err := candidates(d, s, assets)
 	if err != nil {
 		return st, err
@@ -194,7 +203,11 @@ func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress
 			st.Left = len(cands) - i
 			return st, nil
 		}
-		code := d.one(runCtx, s, a, guesses[a.ID], &st)
+		code := d.one(runCtx, s, gen, a, guesses[a.ID], &st)
+		if code == "no_server" {
+			st.Stopped, st.Left = code, len(cands)-i
+			return st, nil
+		}
 		if code != "" && runCtx.Err() != nil {
 			stopNow()
 			st.Left = len(cands) - i
@@ -219,6 +232,23 @@ func Run(ctx context.Context, d Deps, s Settings, budget time.Duration, progress
 		}
 	}
 	return st, nil
+}
+
+// pruneFailures forgets the failures of pictures no longer on the phone.
+func pruneFailures(ix *index.Index, assets []photo.Asset) {
+	fails, err := ix.Failures()
+	if err != nil {
+		return
+	}
+	here := make(map[string]bool, len(assets))
+	for _, a := range assets {
+		here[a.ID] = true
+	}
+	for _, f := range fails {
+		if !here[f.AssetID] {
+			_ = ix.ClearFailure(f.AssetID)
+		}
+	}
 }
 
 // candidates are the assets to back up, newest first.
@@ -255,6 +285,11 @@ func candidates(d Deps, s Settings, assets []photo.Asset) ([]photo.Asset, error)
 		} else if ok {
 			continue
 		}
+		if declined, err := d.Index.Declined(a.ID); err != nil {
+			return nil, err
+		} else if declined {
+			continue // the user removed its server copy
+		}
 		seen[a.ID] = true
 		out = append(out, a)
 	}
@@ -268,7 +303,7 @@ func candidates(d Deps, s Settings, assets []photo.Asset) ([]photo.Asset, error)
 }
 
 // one backs up one asset and returns the code of its failure, "" if none.
-func (d Deps) one(ctx context.Context, s Settings, a photo.Asset, guess string, st *index.Status) string {
+func (d Deps) one(ctx context.Context, s Settings, gen uint64, a photo.Asset, guess string, st *index.Status) string {
 	opened, err := d.Source.Open(ctx, a.ID)
 	if err != nil {
 		return errcode.Of(err)
@@ -292,8 +327,11 @@ func (d Deps) one(ctx context.Context, s Settings, a photo.Asset, guess string, 
 	if err != nil {
 		return errcode.Of(err)
 	}
-	if err := d.Index.Put(index.Pair{AssetID: a.ID, ServerPath: res.ServerPath, SHA256: res.SHA256,
+	if err := d.Index.PutAt(gen, index.Pair{AssetID: a.ID, ServerPath: res.ServerPath, SHA256: res.SHA256,
 		ETag: res.ETag, Size: res.Size, SyncedAt: d.Now().UTC()}); err != nil {
+		if errors.Is(err, odraz.ErrChanged) {
+			return "no_server" // the server was removed during the run
+		}
 		return errcode.Of(err)
 	}
 	_ = d.Index.ClearFailure(a.ID)

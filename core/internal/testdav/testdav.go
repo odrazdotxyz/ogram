@@ -25,6 +25,9 @@ type Server struct {
 	Token    string
 	Drives   []files.Drive
 	FS       map[string]files.FS // by drive ID
+	// Hang makes opening a drive wait until its context ends, as a server
+	// behind a black-holed network.
+	Hang bool
 }
 
 var (
@@ -70,7 +73,11 @@ type client struct{ s *Server }
 
 func (c client) Drives(context.Context) ([]files.Drive, error) { return c.s.Drives, nil }
 
-func (c client) OpenDrive(_ context.Context, id string) (files.FS, error) {
+func (c client) OpenDrive(ctx context.Context, id string) (files.FS, error) {
+	if c.s.Hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	fs := c.s.FS[id]
 	if fs == nil {
 		return nil, fmt.Errorf("testdav: no drive %q: %w", id, odraz.ErrNotFound)

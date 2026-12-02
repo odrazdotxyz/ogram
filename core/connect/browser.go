@@ -49,6 +49,10 @@ type pendingFlow struct {
 // returned, so the login survives the app being stopped while the user is in
 // the browser; a second call replaces it.
 func BeginOIDC(ctx context.Context, store accounts.SecretStore, adapter, serverURL, clientID, redirectURI string) (string, error) {
+	serverURL, err := CleanURL(serverURL)
+	if err != nil {
+		return "", err
+	}
 	sess, err := oidc.Begin(ctx, nil, serverURL, oidc.Config{ClientID: clientID, RedirectURI: redirectURI})
 	if err != nil {
 		return "", err
@@ -156,6 +160,9 @@ func PollNextcloud(ctx context.Context, b *Book, store accounts.SecretStore) (bo
 	srv, err := ConnectForm(ctx, b, store, nextcloudAdapter, nextcloudMethod, map[string]string{
 		"url": res.Server, accounts.SecretUsername: res.LoginName, accounts.SecretPassword: res.AppPassword})
 	if err != nil {
+		// Nextcloud hands the app password out once: the flow is over, and
+		// polling again would wait for nothing.
+		_ = deleteKey(ctx, store, keyNextcloud)
 		return false, Server{}, err
 	}
 	_ = deleteKey(ctx, store, keyNextcloud)

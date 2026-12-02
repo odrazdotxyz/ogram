@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/odrazdotxyz/odraz-go-sdk/files"
@@ -24,11 +25,16 @@ import (
 // maxHeader bounds the content-type line of an entry.
 const maxHeader = 64
 
-// Cache is a folder of thumbnails, safe for concurrent use.
+// scans counts the scans of a cache folder (tests).
+var scans atomic.Int64
+
+// Cache is a folder of thumbnails, safe for concurrent use. It keeps a running
+// total of its size and scans the folder only to trim it.
 type Cache struct {
-	dir string
-	max int64
-	mu  sync.Mutex // trimming
+	dir   string
+	max   int64
+	mu    sync.Mutex // trimming
+	total atomic.Int64
 }
 
 // Open uses dir (created if missing) for at most maxBytes of thumbnails.
@@ -36,7 +42,9 @@ func Open(dir string, maxBytes int64) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Cache{dir: dir, max: maxBytes}, nil
+	c := &Cache{dir: dir, max: maxBytes}
+	c.trim() // learns the size, and fits a cache that was made larger
+	return c, nil
 }
 
 func (c *Cache) file(path, etag string, edge int) string {
@@ -60,7 +68,7 @@ func (c *Cache) Get(ctx context.Context, fs files.FS, path, etag string, edge in
 	if err != nil {
 		return nil, "", err
 	}
-	if err := c.put(f, ct, data); err == nil {
+	if n, err := c.put(f, ct, data); err == nil && c.total.Add(n) > c.max {
 		c.trim()
 	}
 	return data, ct, nil
@@ -78,29 +86,39 @@ func parse(raw []byte) (ct string, data []byte, ok bool) {
 	return ct, raw[i+1:], true
 }
 
-func (c *Cache) put(f, ct string, data []byte) error {
+// put stores an entry and returns by how much the cache grew.
+func (c *Cache) put(f, ct string, data []byte) (int64, error) {
 	if len(ct) >= maxHeader || strings.ContainsAny(ct, "\n") {
-		return fmt.Errorf("thumbs: bad content type")
+		return 0, fmt.Errorf("thumbs: bad content type")
+	}
+	var old int64
+	if info, err := os.Stat(f); err == nil {
+		old = info.Size()
 	}
 	tmp, err := os.CreateTemp(c.dir, ".tmp-*")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append([]byte(ct+"\n"), data...)); err != nil {
+	entry := append([]byte(ct+"\n"), data...)
+	if _, err := tmp.Write(entry); err != nil {
 		tmp.Close()
-		return err
+		return 0, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return 0, err
 	}
-	return os.Rename(tmp.Name(), f)
+	if err := os.Rename(tmp.Name(), f); err != nil {
+		return 0, err
+	}
+	return int64(len(entry)) - old, nil
 }
 
 // trim removes the least recently used entries until the cache fits.
 func (c *Cache) trim() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	scans.Add(1)
 	entries, err := os.ReadDir(c.dir)
 	if err != nil {
 		return
@@ -129,4 +147,5 @@ func (c *Cache) trim() {
 			total -= it.size
 		}
 	}
+	c.total.Store(total)
 }

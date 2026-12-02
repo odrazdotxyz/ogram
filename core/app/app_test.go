@@ -188,3 +188,78 @@ func TestSyncWithARevokedPasswordSaysSo(t *testing.T) {
 		t.Fatalf("saved = %+v", saved)
 	}
 }
+
+func TestSyncBudgetCoversOpeningTheServer(t *testing.T) {
+	a, _, _ := newApp(t, "https://hanging.example")
+	srv, _ := testdav.New("https://hanging.example")
+	srv.Hang = true
+	start := time.Now()
+	st, err := a.Sync(ctx, noAssets{}, 300*time.Millisecond, nil)
+	if took := time.Since(start); took > 1500*time.Millisecond {
+		t.Fatalf("took %v", took)
+	}
+	if err != nil || st.Stopped != "budget" {
+		t.Fatalf("status = %+v %v", st, err)
+	}
+	// Another call waiting for the server gives up with its own context.
+	c, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	go a.Timeline(ctx, nil) // holds the opening
+	time.Sleep(20 * time.Millisecond)
+	start = time.Now()
+	a.PhotosFolder(c)
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("waiting for the server ignored the context: %v", took)
+	}
+}
+
+func TestRemoveServerClearsTheCaches(t *testing.T) {
+	a, drive, _ := newApp(t, "https://caches.example")
+	drive.Put("/P/a.png", pngBytes(1))
+	if _, _, err := a.Thumbnail(ctx, "/P/a.png", "e", 128); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Download(ctx, "/P/a.png", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RemoveServer(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"thumbs", "downloads"} {
+		entries, _ := os.ReadDir(filepath.Join(a.cache, d))
+		if len(entries) != 0 {
+			t.Errorf("%s kept %d files", d, len(entries))
+		}
+	}
+}
+
+type oneAsset struct{ a photo.Asset }
+
+func (o oneAsset) List(context.Context) ([]photo.Asset, error) {
+	x := o.a
+	x.Path = ""
+	return []photo.Asset{x}, nil
+}
+func (o oneAsset) Open(context.Context, string) (photo.Asset, error) { return o.a, nil }
+func (o oneAsset) Release(string)                                    {}
+
+func TestDeletedServerCopyStaysDeleted(t *testing.T) {
+	a, drive, _ := newApp(t, "https://declined.example")
+	p := phoneAsset(t, "A", pngBytes(1), time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
+	res, err := a.Backup(ctx, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteServer(ctx, res.ServerPath, res.ETag); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := a.Settings()
+	s.Enabled = true
+	a.SetSettings(s)
+	if st, err := a.Sync(ctx, oneAsset{p}, 0, nil); err != nil || st.Uploaded != 0 || drive.Has(res.ServerPath) {
+		t.Fatalf("sync put it back: %+v %v", st, err)
+	}
+	if _, err := a.Backup(ctx, p, nil); err != nil || !drive.Has(res.ServerPath) {
+		t.Fatalf("a manual backup must still work: %v", err)
+	}
+}

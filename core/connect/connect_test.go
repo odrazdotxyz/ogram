@@ -200,3 +200,12 @@ func storeWith(pw string) *accounts.MemoryStore {
 	s.Put(ctx, "t", accounts.SecretPassword, []byte(pw))
 	return s
 }
+
+func TestURLWithCredentialsIsRefused(t *testing.T) {
+	b, store, dir := setup(t, "https://g.example")
+	vals := values("https://alice:Sup3r-Secret-pw@g.example", "right")
+	if _, err := ConnectForm(ctx, b, store, testdav.Name, "basic", vals); !errors.Is(err, odraz.ErrInvalidPath) {
+		t.Fatalf("err = %v", err)
+	}
+	assertNoSecretFiles(t, dir, "Sup3r-Secret-pw")
+}

@@ -12,10 +12,11 @@ Needs a JDK (17), the Android SDK and NDK.
 cd core
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 export ANDROID_HOME=$HOME/Android/Sdk ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
-gomobile bind -target=android -androidapi 26 -o build/ogramcore.aar ./mobile
+gomobile bind -target=android -androidapi 26 -javapkg xyz.odraz.ogram.core -o build/ogramcore.aar ./mobile
 ```
 
-The `.aar` holds `classes.jar` (package `mobile`: `Mobile.new_(...)` opens the core; `new` is a Java keyword) and
+The `.aar` holds `classes.jar` (package `xyz.odraz.ogram.core.mobile`: `Mobile.new_(...)` opens the core, as `new` is
+a Java keyword; errors are `CoreError`, whose message is the JSON `{"code","message"}`) and
 `jni/{arm64-v8a,armeabi-v7a,x86,x86_64}/libgojni.so`. CI builds it on every pull request (job `bind-android`, the
 artifact `ogramcore-aar`).
 
@@ -24,10 +25,20 @@ artifact `ogramcore-aar`).
 ```sh
 cd core
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
-gomobile bind -target=ios,iossimulator -iosversion 15 -o build/OgramCore.xcframework ./mobile
+gomobile bind -target=ios,iossimulator -iosversion 15 -prefix OGR -o build/OgramCore.xcframework ./mobile
 ```
 
 Not run yet: iOS builds wait for the Mac.
+
+## Using it from the app
+
+- Every call blocks: call it from a background thread (a Kotlin coroutine on `Dispatchers.IO`, a Swift `Task`).
+- The callbacks the app implements (`SecretStore`, `AssetSource`, `Progress`) may be called on any thread, several
+  at once.
+- One data folder is opened once per process; the background worker's `new_` shares the app's core. Close every
+  core you open.
+- `Sync` does not check the "enabled", "wifiOnly" and "chargingOnly" settings: the scheduler (WorkManager, BGTask)
+  does, and starts automatic runs only when they allow it. "Sync now" runs regardless.
 
 ## Minimum systems
 

@@ -31,8 +31,9 @@ can bind it into the app (package `mobile`).
   progress is kept in the SecretStore, so it survives the app being stopped while the user is in the browser.
 - `vault` is the archive: archive-companion on the server's drive, named by the same drive key as in the web UI,
   so both show the same archive. It never deletes what the user did not ask to delete.
-- `serverops`: new folder, move (never overwrites), delete (only the version the user saw), save to the phone
-  (checked), star and unstar (the SDK's `scaffold/favorites` markers), and confirming a pair by hash.
+- `serverops`: new folder, move (never overwrites; the star follows the picture), delete (only the version the user
+  saw; automatic sync then leaves that phone picture alone), save to the phone (checked), star and unstar (the SDK's
+  `scaffold/favorites` markers), and confirming a pair by hash.
 - `thumbs` keeps server thumbnails on the phone, by path, ETag and size, trimmed to its size.
 - `autosync` backs up new phone pictures in one run: newest first, within a time budget, stopping when offline or
   signed out, waiting longer after each failure of a picture (1 min up to 24 h). It never reads the media library:
@@ -43,7 +44,8 @@ can bind it into the app (package `mobile`).
 - `app` holds the core's state (data folder, cache folder, SecretStore) and composes the packages above.
 - `mobile` is what gomobile binds for the app: plain types and JSON (`testdata/*.json` is the contract), every
   error a JSON `{"code","message"}` with known secrets replaced by `[secret]`, operations that can be cancelled by
-  name, and no panic that crosses to the app. See [BUILD.md](BUILD.md).
+  name (Close waits for them), one open core per data folder in a process, and no panic that crosses to the app.
+  See [BUILD.md](BUILD.md) for binding and the rules for calling it.
 
 Checks, in this folder: `gofmt -l .`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build ./...`,
 `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./...` (CI also builds android/arm, 386, amd64 and ios/arm64,

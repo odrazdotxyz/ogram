@@ -244,3 +244,43 @@ func TestCancelLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestNextcloudConnectFailureEndsTheLogin(t *testing.T) {
+	useTestdavForNextcloud(t)
+	nc := fakeNextcloud(t, 0)
+	srv := &testdav.Server{URL: nc.URL, Password: "something-else", // the app password will not work
+		Drives: []files.Drive{{ID: "home", Kind: files.DrivePersonal, OwnerID: "alice"}}, FS: map[string]files.FS{}}
+	testdav.Add(srv)
+	b, store, _ := setup(t, "https://unused-nc3.example")
+	if _, err := BeginNextcloud(ctx, store, nc.URL, "ogram test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := PollNextcloud(ctx, b, store); !errors.Is(err, odraz.ErrAuth) {
+		t.Fatalf("first poll: %v", err)
+	}
+	if _, _, err := PollNextcloud(ctx, b, store); !errors.Is(err, odraz.ErrNotFound) {
+		t.Fatalf("the failed login still waits: %v", err)
+	}
+}
+
+func TestOIDCServerURLIsCleaned(t *testing.T) {
+	idp := newIdP(t)
+	store := accounts.NewMemoryStore()
+	b, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	authURL, err := BeginOIDC(ctx, store, testdav.Name, "  "+idp.srv.URL+"/  ", "ogram-test", redirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := CompleteOIDC(ctx, b, store, idp.login(t, authURL))
+	if err != nil || srv.URL != idp.srv.URL {
+		t.Fatalf("server = %+v %v", srv, err)
+	}
+	for _, bad := range []string{"cloud.example.org", "ftp://cloud.example.org", "https://alice:pw@cloud.example.org", "https://"} {
+		if _, err := BeginOIDC(ctx, store, testdav.Name, bad, "ogram-test", redirect); !errors.Is(err, odraz.ErrInvalidPath) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

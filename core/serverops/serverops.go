@@ -94,6 +94,8 @@ func Move(ctx context.Context, fs files.FS, ix *index.Index, from, toFolder stri
 	if err != nil {
 		return "", err
 	}
+	mark, starred := markerOf(ctx, fs, ix, src, st)
+	gen := generation(ix)
 	for n := 1; n <= names.MaxNumber; n++ {
 		to := join(dir, names.Numbered(stem, ext, n))
 		err := moveFile(ctx, fs, src, to, st.Size)
@@ -103,7 +105,11 @@ func Move(ctx context.Context, fs files.FS, ix *index.Index, from, toFolder stri
 		if err != nil {
 			return "", err
 		}
-		return to, follow(ctx, fs, ix, src, to)
+		if starred { // the star follows the picture (best effort: the move is done)
+			_, name := files.Split(to)
+			_ = remark(ctx, fs, mark, to, name)
+		}
+		return to, follow(ctx, fs, ix, gen, src, to)
 	}
 	return "", fmt.Errorf("serverops: no free name for %s in %s: %w", st.Name, dir, odraz.ErrExists)
 }
@@ -128,8 +134,55 @@ func moveFile(ctx context.Context, fs files.FS, from, to string, size int64) err
 	return fs.Delete(ctx, from, false)
 }
 
+// generation is the index's generation, 0 without an index.
+func generation(ix *index.Index) uint64 {
+	if ix == nil {
+		return 0
+	}
+	g, _ := ix.Generation()
+	return g
+}
+
+// markerOf finds the favorite marker of the server file at p: by the index
+// pair's hash when it still holds, else by path and size.
+func markerOf(ctx context.Context, fs files.FS, ix *index.Index, p string, st files.Entry) (favorites.Marker, bool) {
+	marks, _, err := favorites.List(ctx, fs)
+	if err != nil {
+		return favorites.Marker{}, false
+	}
+	sha := knownHash(ix, p, st)
+	for _, m := range marks {
+		if (sha != "" && m.SHA256 == sha) || (sha == "" && m.Path == p && m.Size == st.Size) {
+			return m, true
+		}
+	}
+	return favorites.Marker{}, false
+}
+
+// remark points the marker m at path (a marker's file cannot be changed in
+// place: it is removed and written again).
+func remark(ctx context.Context, fs files.FS, m favorites.Marker, path, name string) error {
+	if err := favorites.Unset(ctx, fs, m.SHA256); err != nil {
+		return err
+	}
+	m.Path, m.Name = path, name
+	return favorites.Set(ctx, fs, m)
+}
+
+// knownHash is the hash of the index pair of p if the pair still holds.
+func knownHash(ix *index.Index, p string, st files.Entry) string {
+	if ix == nil {
+		return ""
+	}
+	pair, ok, err := ix.ByServerPath(p)
+	if err != nil || !ok || pair.SHA256 == "" || pair.Size != st.Size || (pair.ETag != "" && st.ETag != "" && pair.ETag != st.ETag) {
+		return ""
+	}
+	return pair.SHA256
+}
+
 // follow points the index pair of from at to.
-func follow(ctx context.Context, fs files.FS, ix *index.Index, from, to string) error {
+func follow(ctx context.Context, fs files.FS, ix *index.Index, gen uint64, from, to string) error {
 	if ix == nil {
 		return nil
 	}
@@ -142,7 +195,10 @@ func follow(ctx context.Context, fs files.FS, ix *index.Index, from, to string) 
 		return ix.Delete(p.AssetID) // cannot tell what is there: forget the pair
 	}
 	p.ServerPath, p.ETag = to, st.ETag
-	return ix.Put(p)
+	if err := ix.PutAt(gen, p); err != nil && !errors.Is(err, odraz.ErrChanged) {
+		return err
+	}
+	return nil
 }
 
 // Delete removes the server file at path if it is still the one the user saw
@@ -177,7 +233,12 @@ func Delete(ctx context.Context, fs files.FS, ix *index.Index, path, etag string
 	}
 	if ix != nil {
 		if pair, ok, perr := ix.ByServerPath(p); perr == nil && ok {
-			return ix.Delete(pair.AssetID)
+			// The user removed the server copy: automatic sync must not put
+			// it back.
+			if err := ix.Delete(pair.AssetID); err != nil {
+				return err
+			}
+			return ix.Decline(pair.AssetID)
 		}
 	}
 	return nil
@@ -292,16 +353,19 @@ func Star(ctx context.Context, fs files.FS, ix *index.Index, path string) (strin
 	if st.IsDir {
 		return "", fmt.Errorf("serverops: %s is a folder: %w", p, odraz.ErrInvalidPath)
 	}
-	sha := ""
-	if ix != nil {
-		if pair, ok, err := ix.ByServerPath(p); err == nil && ok && pair.SHA256 != "" &&
-			pair.Size == st.Size && (pair.ETag == "" || st.ETag == "" || pair.ETag == st.ETag) {
-			sha = pair.SHA256
-		}
-	}
+	sha := knownHash(ix, p, st)
 	if sha == "" {
 		if sha, err = files.SHA256(ctx, fs, p); err != nil {
 			return "", err
+		}
+	}
+	// A marker of the same picture at another path (moved with another tool)
+	// is pointed here: Set alone would keep the old one.
+	if marks, _, err := favorites.List(ctx, fs); err == nil {
+		for _, m := range marks {
+			if m.SHA256 == sha && m.Path != p {
+				return sha, remark(ctx, fs, m, p, st.Name)
+			}
 		}
 	}
 	return sha, favorites.Set(ctx, fs, favorites.Marker{SHA256: sha, Path: p, Name: st.Name, Size: st.Size})
@@ -326,6 +390,7 @@ func Confirm(ctx context.Context, fs files.FS, ix *index.Index, a photo.Asset, s
 	if st.IsDir || st.Size != a.Size {
 		return false, nil
 	}
+	gen := generation(ix)
 	local, err := hashFile(ctx, a.Path)
 	if err != nil {
 		return false, err
@@ -337,5 +402,5 @@ func Confirm(ctx context.Context, fs files.FS, ix *index.Index, a photo.Asset, s
 	if local != remote {
 		return false, nil
 	}
-	return true, ix.Put(index.Pair{AssetID: a.ID, ServerPath: p, SHA256: local, ETag: st.ETag, Size: st.Size, SyncedAt: time.Now().UTC()})
+	return true, ix.PutAt(gen, index.Pair{AssetID: a.ID, ServerPath: p, SHA256: local, ETag: st.ETag, Size: st.Size, SyncedAt: time.Now().UTC()})
 }

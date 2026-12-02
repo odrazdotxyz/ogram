@@ -12,15 +12,16 @@ import (
 	"github.com/odrazdotxyz/ogram/core/errcode"
 )
 
-// Error is every error the bridge returns. Error() is JSON:
+// CoreError is every error the bridge returns (not "Error": that would hide
+// java.lang.Error in the generated Java). Error() is JSON:
 // {"code":"...","message":"..."}; the app shows a message per code. The
 // message never holds a secret the core knows.
-type Error struct {
+type CoreError struct {
 	Code    string
 	Message string
 }
 
-func (e *Error) Error() string {
+func (e *CoreError) Error() string {
 	raw, _ := json.Marshal(map[string]string{"code": e.Code, "message": e.Message})
 	return string(raw)
 }
@@ -48,33 +49,36 @@ func (r *redactor) add(vals ...string) {
 	}
 }
 
-// addBlob remembers a secret value and, if it is JSON (a pending login), the
-// strings inside it.
+// secretKeys are the fields of a pending login (an OIDC session, a Login
+// Flow) and of token sets that hold secrets; the rest (addresses, names) does
+// not.
+var secretKeys = map[string]bool{"state": true, "verifier": true, "token": true, "access_token": true,
+	"refresh_token": true, "id_token": true, "password": true, "appPassword": true}
+
+// addBlob remembers a secret value: the whole value, or, for a JSON object
+// (a pending login), only its secret fields.
 func (r *redactor) addBlob(v []byte) {
-	r.add(string(v))
-	var any interface{}
-	if json.Unmarshal(v, &any) == nil {
-		r.addLeaves(any)
+	var obj map[string]interface{}
+	if json.Unmarshal(v, &obj) != nil {
+		r.add(string(v))
+		return
 	}
+	r.addSecretFields(obj)
 }
 
-func (r *redactor) addLeaves(v interface{}) {
+func (r *redactor) addSecretFields(v interface{}) {
 	switch t := v.(type) {
-	case string:
-		r.add(t)
-		if inner := []byte(t); json.Valid(inner) {
-			var any interface{}
-			if json.Unmarshal(inner, &any) == nil {
-				r.addLeaves(any)
-			}
-		}
 	case map[string]interface{}:
-		for _, x := range t {
-			r.addLeaves(x)
+		for k, x := range t {
+			if s, ok := x.(string); ok && secretKeys[k] {
+				r.add(s)
+			} else {
+				r.addSecretFields(x)
+			}
 		}
 	case []interface{}:
 		for _, x := range t {
-			r.addLeaves(x)
+			r.addSecretFields(x)
 		}
 	}
 }
@@ -97,16 +101,16 @@ func (r *redactor) scrub(msg string) string {
 	return msg
 }
 
-// wrap turns err into an *Error with a code and a scrubbed message.
+// wrap turns err into an *CoreError with a code and a scrubbed message.
 func (c *Core) wrap(err error) error {
 	if err == nil {
 		return nil
 	}
-	var e *Error
+	var e *CoreError
 	if errors.As(err, &e) {
-		return &Error{Code: e.Code, Message: c.secrets().scrub(e.Message)}
+		return &CoreError{Code: e.Code, Message: c.secrets().scrub(e.Message)}
 	}
-	return &Error{Code: errcode.Of(err), Message: c.secrets().scrub(err.Error())}
+	return &CoreError{Code: errcode.Of(err), Message: c.secrets().scrub(err.Error())}
 }
 
 func (c *Core) secrets() *redactor {
@@ -120,6 +124,6 @@ func (c *Core) secrets() *redactor {
 // stop the app.
 func (c *Core) recover(err *error) {
 	if r := recover(); r != nil {
-		*err = &Error{Code: errcode.Other, Message: c.secrets().scrub(fmt.Sprintf("internal error: %v", r))}
+		*err = &CoreError{Code: errcode.Other, Message: c.secrets().scrub(fmt.Sprintf("internal error: %v", r))}
 	}
 }

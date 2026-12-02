@@ -126,7 +126,25 @@ func (t *Trash) Put(ctx context.Context, a photo.Asset, now time.Time) (it Item,
 	if err := writeSynced(filepath.Join(dir, itemFile), data); err != nil {
 		return Item{}, err
 	}
+	// The item's folder and its entry in the trash must survive a power loss:
+	// the app removes the original once Put returns.
+	if err := syncDir(dir); err != nil {
+		return Item{}, err
+	}
+	if err := syncDir(t.dir); err != nil {
+		return Item{}, err
+	}
 	return it, nil
+}
+
+// syncDir flushes a folder's entries to the disk.
+func syncDir(p string) error {
+	d, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 func copyFile(ctx context.Context, from, to string) (string, int64, error) {

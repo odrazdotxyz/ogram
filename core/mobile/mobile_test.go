@@ -340,3 +340,98 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return raw
 }
+
+func TestPendingLoginScrubsOnlyItsSecrets(t *testing.T) {
+	r := &redactor{}
+	r.addBlob([]byte(`{"adapter":"opencloud","server":"https://cloud.example.org","clientId":"ogram",
+		"session":{"provider":{"issuer":"https://idp.example.org"},"state":"STATE-abc-123","verifier":"VERIFIER-xyz-789"}}`))
+	r.addBlob([]byte(`{"started":"2026-12-02T10:00:00Z","flow":{"login_url":"https://cloud.example.org/login","token":"POLLTOKEN-42","server_url":"https://cloud.example.org"}}`))
+	msg := r.scrub("Get https://cloud.example.org/x (opencloud, ogram): state STATE-abc-123 verifier VERIFIER-xyz-789 token POLLTOKEN-42")
+	for _, s := range []string{"STATE-abc-123", "VERIFIER-xyz-789", "POLLTOKEN-42"} {
+		if strings.Contains(msg, s) {
+			t.Errorf("%q kept: %s", s, msg)
+		}
+	}
+	for _, s := range []string{"https://cloud.example.org/x", "opencloud", "ogram"} {
+		if !strings.Contains(msg, s) {
+			t.Errorf("%q scrubbed though it is no secret: %s", s, msg)
+		}
+	}
+}
+
+func TestBadAssetIsSkipped(t *testing.T) {
+	c, _ := newCore(t, "https://badasset.example")
+	raw, err := c.Timeline("t", `[{"id":"a","name":"a.jpg","size":1,"taken":"2026-11-30T10:00:00Z","kind":"image"},
+		{"id":"b","name":"b.mp3","size":1,"taken":"2026-11-30T10:00:00Z","kind":"audio"},
+		{"id":"","name":"c.jpg","size":1,"kind":"image"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tl timelineJSON
+	json.Unmarshal([]byte(raw), &tl)
+	if len(tl.Entries) != 1 || tl.Entries[0].Phone.ID != "a" {
+		t.Fatalf("entries = %s", raw)
+	}
+}
+
+func TestOneCorePerDataFolder(t *testing.T) {
+	data, cache := t.TempDir(), t.TempDir()
+	testdav.New("https://shared.example")
+	first, err := New(data, cache, newSecrets())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vals := `{"url": "https://shared.example", "username": "alice", "password": "right"}`
+	if _, err := first.ConnectForm("c", testdav.Name, "basic", vals); err != nil {
+		t.Fatal(err)
+	}
+	second, err := New(data, cache, newSecrets()) // the background worker, in the same process
+	if err != nil {
+		t.Fatalf("a second New in the same process: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := second.Server(); err != nil || !strings.Contains(raw, "shared.example") {
+		t.Fatalf("the second core stopped working: %s %v", raw, err)
+	}
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	third, err := New(data, cache, newSecrets()) // all closed: opens again
+	if err != nil {
+		t.Fatal(err)
+	}
+	third.Close()
+}
+
+func TestCancelledSyncIsCancelled(t *testing.T) {
+	c, drive := newCore(t, "https://cancelsync.example")
+	slowDrive(drive)
+	errc := make(chan error, 1)
+	go func() { _, err := c.Sync("s", goSource{t.TempDir()}, 0, nil); errc <- err }()
+	time.Sleep(100 * time.Millisecond)
+	c.Cancel("s")
+	if err := <-errc; codeOf(t, err) != "cancelled" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCloseWaitsForRunningCalls(t *testing.T) {
+	c, drive := newCore(t, "https://close.example")
+	slowDrive(drive)
+	errc := make(chan error, 1)
+	go func() { _, err := c.Backup("b", localAsset(t, "a", "data"), nil); errc <- err }()
+	time.Sleep(100 * time.Millisecond)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errc:
+		if codeOf(t, err) != "cancelled" {
+			t.Fatalf("the running call ended with %v", err)
+		}
+	default:
+		t.Fatal("Close returned while a call was still running")
+	}
+}

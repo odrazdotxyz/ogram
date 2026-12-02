@@ -10,6 +10,16 @@
 //
 // The app implements SecretStore on the platform's secure storage (Keychain,
 // Keystore): secrets go nowhere else.
+//
+// Threads: every call blocks, so the app calls from a background thread; the
+// callbacks (SecretStore, AssetSource, Progress) may be called on any thread,
+// and several at once. A panic in the core's own calls becomes an error of
+// code "other"; one in a goroutine the SDK starts cannot be caught there.
+//
+// One data folder is opened once per process: a second New (the background
+// worker beside the app) shares it. Sync does not look at the "enabled"
+// setting: "Sync now" runs whatever it says, and the app's scheduler starts
+// automatic runs only when it is on (and on Wi-Fi or charging, as set).
 package mobile
 
 import (
@@ -17,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -57,39 +68,89 @@ type Progress interface {
 	Update(stage string, done, total int64)
 }
 
-// Core is the opened core.
+// Core is one handle on the opened core.
 type Core struct {
+	sh  *shared
 	app *app.App
 	red *redactor
 
-	mu  sync.Mutex
-	ops map[string]context.CancelFunc
+	mu      sync.Mutex
+	ops     map[string]context.CancelFunc
+	running sync.WaitGroup
+	closed  bool
 }
 
+// shared is the core of one data folder, used by every Core of the process
+// that opened it (the app's plugin and its background worker).
+type shared struct {
+	app  *app.App
+	red  *redactor
+	refs int
+}
+
+var (
+	openMu sync.Mutex
+	opened = map[string]*shared{}
+)
+
 // New opens the core on the app's data folder (kept, not backed up) and cache
-// folder, with the platform's secret store.
+// folder, with the platform's secret store. A data folder is opened once per
+// process: a second New for it (the background worker beside the app) shares
+// the open core and its secret store, and the folder is closed when every
+// Core is.
 func New(dataDir, cacheDir string, secrets SecretStore) (c *Core, err error) {
 	c = &Core{red: &redactor{}, ops: map[string]context.CancelFunc{}}
 	defer c.recover(&err)
 	if secrets == nil {
-		return nil, &Error{Code: errcode.Invalid, Message: "a secret store is needed"}
+		return nil, &CoreError{Code: errcode.Invalid, Message: "a secret store is needed"}
 	}
-	a, err := app.Open(dataDir, cacheDir, &secretAdapter{s: secrets, red: c.red})
+	key, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, c.wrap(err)
 	}
-	c.app = a
+	openMu.Lock()
+	defer openMu.Unlock()
+	sh := opened[key]
+	if sh == nil {
+		red := &redactor{}
+		a, err := app.Open(dataDir, cacheDir, &secretAdapter{s: secrets, red: red})
+		if err != nil {
+			return nil, c.wrap(err)
+		}
+		sh = &shared{app: a, red: red}
+		opened[key] = sh
+	}
+	sh.refs++
+	c.sh, c.app, c.red = sh, sh.app, sh.red
 	return c, nil
 }
 
-// Close closes the core; running operations are cancelled.
+// Close cancels this Core's running calls, waits for them, and closes the
+// data folder if no other Core of the process uses it. Calls after Close fail.
 func (c *Core) Close() (err error) {
 	defer c.recover(&err)
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
 	for _, cancel := range c.ops {
 		cancel()
 	}
 	c.mu.Unlock()
+	c.running.Wait()
+	openMu.Lock()
+	defer openMu.Unlock()
+	c.sh.refs--
+	if c.sh.refs > 0 {
+		return nil
+	}
+	for k, v := range opened {
+		if v == c.sh {
+			delete(opened, k)
+		}
+	}
 	return c.wrap(c.app.Close())
 }
 
@@ -122,14 +183,22 @@ func (c *Core) run(op string, f func(ctx context.Context) error) (err error) {
 	defer c.recover(&err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return &CoreError{Code: errcode.Other, Message: "the core is closed"}
+	}
 	if op != "" {
-		c.mu.Lock()
 		if _, busy := c.ops[op]; busy {
 			c.mu.Unlock()
-			return &Error{Code: errcode.Exists, Message: fmt.Sprintf("the operation %q is already running", op)}
+			return &CoreError{Code: errcode.Exists, Message: fmt.Sprintf("the operation %q is already running", op)}
 		}
 		c.ops[op] = cancel
-		c.mu.Unlock()
+	}
+	c.running.Add(1)
+	c.mu.Unlock()
+	defer c.running.Done()
+	if op != "" {
 		defer func() {
 			c.mu.Lock()
 			delete(c.ops, op)
@@ -645,6 +714,9 @@ func (c *Core) Sync(op string, src AssetSource, budgetSeconds int64, p Progress)
 		st, err := c.app.Sync(ctx, sourceAdapter{src}, time.Duration(budgetSeconds)*time.Second, progress)
 		if err != nil {
 			return err
+		}
+		if st.Stopped == "cancelled" {
+			return context.Canceled // as every cancelled call: code "cancelled"
 		}
 		out, err = toJSON(encodeStatus(st))
 		return err

@@ -93,3 +93,45 @@ func TestDamagedEntryIsAMiss(t *testing.T) {
 		t.Fatalf("damaged entry served: %q %v", ct, err)
 	}
 }
+
+func TestTrimOnlyWhenFull(t *testing.T) {
+	c, _ := open(t, 1<<30)
+	d := fakefs.New()
+	before := scans.Load()
+	for i := range 20 {
+		p := fmt.Sprintf("/P/%d.png", i)
+		d.Put(p, pngOf(50, 50))
+		if _, _, err := c.Get(ctx, d, p, "e", 128); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := scans.Load() - before; n != 0 {
+		t.Fatalf("the cache folder was scanned %d times while far from full", n)
+	}
+}
+
+func TestSizeIsKnownAfterReopening(t *testing.T) {
+	c, dir := open(t, 1<<30)
+	d := fakefs.New()
+	for i := range 5 {
+		p := fmt.Sprintf("/P/%d.png", i)
+		d.Put(p, pngOf(200, 200))
+		c.Get(ctx, d, p, "e", 256)
+	}
+	full, err := Open(dir, 2000) // a smaller cache on the next start
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Put("/P/new.png", pngOf(200, 200))
+	full.Get(ctx, d, "/P/new.png", "e", 256)
+	var total int64
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil {
+			total += info.Size()
+		}
+	}
+	if total > 2000 {
+		t.Fatalf("cache holds %d bytes", total)
+	}
+}

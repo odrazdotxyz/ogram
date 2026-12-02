@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	odraz "github.com/odrazdotxyz/odraz-go-sdk"
@@ -158,6 +160,19 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// CleanURL checks a server address: http(s)://host[:port][/path], without a
+// user name or password (they would end up in connections.json), query or
+// fragment. Spaces around it and a trailing "/" are dropped.
+func CleanURL(raw string) (string, error) {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" || strings.Contains(s, "@") {
+		return "", fmt.Errorf("connect: a server address is http(s)://host[:port][/path], without a user name or password: %w", odraz.ErrInvalidPath)
+	}
+	return s, nil
+}
+
 // ConnectForm connects the server with a form login (WebDAV password,
 // Nextcloud app password, OpenCloud app token): the secrets go to store, the
 // rest to the book. A server already connected is ErrExists. On any failure
@@ -165,6 +180,11 @@ func writeAtomic(path string, data []byte) error {
 func ConnectForm(ctx context.Context, b *Book, store accounts.SecretStore, adapter, method string, values map[string]string) (srv Server, err error) {
 	if _, ok := b.Server(); ok {
 		return Server{}, fmt.Errorf("connect: a server is already connected: %w", odraz.ErrExists)
+	}
+	if u, ok := values["url"]; ok {
+		if _, err := CleanURL(u); err != nil {
+			return Server{}, err
+		}
 	}
 	defer func() {
 		if err != nil {
