@@ -4,7 +4,8 @@ The Odraz photo gallery for iOS and Android: your phone's pictures and the pictu
 or WebDAV server in one timeline, with backup to your server, archiving to your own S3 storage, favorites, folders
 and a trash. Nothing goes through a service of ours.
 
-**Status:** not started. The design is written; the first code is the Go core.
+**Status:** early. The Go core's library packages (index, timeline, server photos, backup) are written and tested;
+the bridge to the app, sign-in, the archive and the app itself are next.
 
 - Design: `specs/2026-12-02-ogram-design.md` in the (private) planning repository.
 - The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
