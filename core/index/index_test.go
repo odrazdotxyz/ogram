@@ -229,3 +229,17 @@ func TestDamagedDataPageStartsEmpty(t *testing.T) {
 	}
 	must(t, ix.Put(pair("A", "/x")))
 }
+
+func TestReset(t *testing.T) {
+	ix := open(t, filepath.Join(t.TempDir(), "i.db"))
+	must(t, ix.Put(pair("A", "/x")))
+	must(t, ix.Put(pair("B", "/y")))
+	must(t, ix.Reset())
+	if all, _ := ix.All(); len(all) != 0 {
+		t.Fatalf("All = %+v", all)
+	}
+	if _, ok, _ := ix.ByServerPath("/x"); ok {
+		t.Fatal("path kept")
+	}
+	must(t, ix.Put(pair("A", "/x")))
+}

@@ -220,6 +220,22 @@ func (ix *Index) Delete(assetID string) (err error) {
 	})
 }
 
+// Reset removes every pair.
+func (ix *Index) Reset() (err error) {
+	defer guard(&err)
+	return ix.db.Update(func(tx *bbolt.Tx) error {
+		for _, name := range [][]byte{bAssets, bPaths} {
+			if err := tx.DeleteBucket(name); err != nil {
+				return err
+			}
+			if _, err := tx.CreateBucket(name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // All returns every pair, sorted by AssetID. A value that cannot be read is
 // skipped.
 func (ix *Index) All() (out []Pair, err error) {
