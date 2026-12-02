@@ -146,11 +146,18 @@ func TestNoSecretInTheDataFolder(t *testing.T) {
 	if _, err := ConnectForm(ctx, b, store, testdav.Name, "basic", vals); err != nil {
 		t.Fatal(err)
 	}
+	assertNoSecretFiles(t, dir, "Sup3r-Secret-pw")
+}
+
+func assertNoSecretFiles(t *testing.T, dir string, secrets ...string) {
+	t.Helper()
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			data, _ := os.ReadFile(p)
-			if bytes.Contains(data, []byte("Sup3r-Secret-pw")) {
-				t.Errorf("%s holds the password", p)
+			for _, s := range secrets {
+				if bytes.Contains(data, []byte(s)) {
+					t.Errorf("%s holds a secret", p)
+				}
 			}
 		}
 		return nil
