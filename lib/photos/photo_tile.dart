@@ -1,0 +1,119 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../core/core.dart';
+import '../services.dart';
+import '../theme/palette.dart';
+
+/// One picture of the grid: its thumbnail, a badge for where it lives (each
+/// with its own shape and label, colour is never the only signal) and a star
+/// when it is a favorite.
+class PhotoTile extends StatefulWidget {
+  const PhotoTile({super.key, required this.entry});
+
+  final TimelineEntry entry;
+
+  @override
+  State<PhotoTile> createState() => _PhotoTileState();
+}
+
+({IconData icon, String label}) badgeOf(TimelineEntry e) => switch (e.state) {
+  EntryState.phone => (icon: Icons.phone_android, label: 'On this phone'),
+  EntryState.server => (icon: Icons.cloud_outlined, label: 'On the server'),
+  EntryState.both => (icon: Icons.cloud_done, label: 'On phone and server'),
+  EntryState.archived => (icon: Icons.inventory_2, label: 'Archived'),
+};
+
+class _PhotoTileState extends State<PhotoTile> {
+  Future<Uint8List?>? _thumb;
+
+  String get _key {
+    final e = widget.entry;
+    if (e.phone != null) return 'phone:${e.phone!.id}';
+    if (e.server != null) return 'server:${e.server!.path}:${e.server!.etag}';
+    return 'archive:${e.archive!.id}';
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _thumb ??= _load();
+  }
+
+  @override
+  void didUpdateWidget(PhotoTile old) {
+    super.didUpdateWidget(old);
+    if (old.entry != widget.entry) _thumb = _load();
+  }
+
+  Future<Uint8List?> _load() {
+    final s = Services.of(context);
+    final e = widget.entry;
+    return s.thumbnails.get(_key, () {
+      if (e.phone != null) return s.phone.thumbnail(e.phone!.id, 256);
+      if (e.server != null) {
+        return s.core.thumbnail(e.server!.path, e.server!.etag, 256);
+      }
+      return s.core.archiveThumbnail(e.archive!.id);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Theme.of(context).extension<Palette>()!;
+    final e = widget.entry;
+    final badge = badgeOf(e);
+    final name = e.phone?.name ?? e.server?.name ?? e.archive!.name;
+    return Semantics(
+      label: '$name, ${badge.label}${e.favorite ? ', Favorite' : ''}',
+      image: true,
+      excludeSemantics: true,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          FutureBuilder<Uint8List?>(
+            future: _thumb,
+            initialData: Services.of(context).thumbnails.peek(_key),
+            builder: (context, snap) => snap.data == null
+                ? ColoredBox(
+                    color: p.raised,
+                    child: Icon(Icons.image_outlined, color: p.muted),
+                  )
+                : Image.memory(
+                    snap.data!,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  ),
+          ),
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: _Badge(icon: badge.icon, palette: p),
+          ),
+          if (e.favorite)
+            Positioned(
+              right: 4,
+              top: 4,
+              child: _Badge(icon: Icons.star, palette: p),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.icon, required this.palette});
+
+  final IconData icon;
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 22,
+    height: 22,
+    decoration: BoxDecoration(color: palette.badge, shape: BoxShape.circle),
+    child: Icon(icon, size: 14, color: Colors.white),
+  );
+}

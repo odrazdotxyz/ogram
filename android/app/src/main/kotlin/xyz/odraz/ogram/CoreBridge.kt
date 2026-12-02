@@ -74,6 +74,7 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
             "listFolders" -> core.listFolders(op, c.s("path"))
             "timeline" -> core.timeline(op, c.s("assets"))
             "thumbnail" -> core.thumbnail(op, c.s("path"), c.s("etag"), (c.argument<Int>("edge") ?: 256).toLong())
+            "archiveThumbnail" -> core.archiveThumbnail(op, c.s("id"))
             "mkdir" -> core.mkdir(op, c.s("parent"), c.s("name"))
             "backup" -> core.backup(op, c.s("asset"), null)
             "trashList" -> core.trashList()

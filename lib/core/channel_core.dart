@@ -112,6 +112,10 @@ class ChannelCore implements Core {
       _call<Uint8List>('thumbnail', {'path': path, 'etag': etag, 'edge': edge});
 
   @override
+  Future<Uint8List> archiveThumbnail(String id) =>
+      _call<Uint8List>('archiveThumbnail', {'id': id});
+
+  @override
   Future<String> mkdir(String parent, String name) =>
       _call<String>('mkdir', {'parent': parent, 'name': name});
 

@@ -6,12 +6,16 @@ import 'core/fake_core.dart';
 import 'phone/channel_phone_library.dart';
 import 'phone/fake_phone_library.dart';
 import 'phone/phone_library.dart';
+import 'photos/thumbnail_cache.dart';
+import 'photos/timeline_model.dart';
 import 'theme/appearance.dart';
 
 /// What the app's widgets use: the core, the phone's library and the
 /// settings. Tests build it with [Services.fake]; the app with [Services.real].
 class Services {
-  Services({required this.core, required this.phone, required this.appearance});
+  Services({required this.core, required this.phone, required this.appearance})
+    : timeline = TimelineModel(core: core, phone: phone),
+      thumbnails = ThumbnailCache();
 
   /// Services over fakes, for tests.
   factory Services.fake({
@@ -34,6 +38,12 @@ class Services {
   final Core core;
   final PhoneLibrary phone;
   final AppearanceSetting appearance;
+
+  /// The merged timeline, shared by Photos and Library.
+  final TimelineModel timeline;
+
+  /// Thumbnails in memory.
+  final ThumbnailCache thumbnails;
 
   /// The services of the app around [context].
   static Services of(BuildContext context) =>
