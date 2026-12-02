@@ -3,6 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'core/channel_core.dart';
 import 'core/core.dart';
 import 'core/fake_core.dart';
+import 'phone/channel_phone_library.dart';
+import 'phone/fake_phone_library.dart';
+import 'phone/phone_library.dart';
 import 'theme/appearance.dart';
 
 /// What the app's widgets use: the core, the settings and, from the

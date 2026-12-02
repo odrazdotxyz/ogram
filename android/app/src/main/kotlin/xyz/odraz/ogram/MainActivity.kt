@@ -4,16 +4,27 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
-    private var bridge: CoreBridge? = null
+    private var core: CoreBridge? = null
+    private var media: MediaBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        bridge = CoreBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        core = CoreBridge(applicationContext, messenger)
+        media = MediaBridge(applicationContext, messenger).also { it.attach(this) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        media?.onPermissionResult(requestCode)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        bridge?.close()
-        bridge = null
+        media?.attach(null)
+        media?.close()
+        core?.close()
+        media = null
+        core = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }
