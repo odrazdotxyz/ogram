@@ -10,6 +10,9 @@ and a trash. Nothing goes through a service of ours.
 - The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
   [archive-companion](https://github.com/odrazdotxyz/archive-companion); the app is Flutter.
 
+**Layout:** `core/` is the Go core (a Go module, pure Go, bound into the app later with gomobile); the Flutter app
+(`lib/`, `android/`, `ios/`) comes next.
+
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE). The logos and brand assets (from the Odraz brand kit) are CC BY-ND 4.0 and are
