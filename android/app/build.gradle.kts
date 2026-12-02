@@ -39,3 +39,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The Go core, bound by tool/build_core_android.sh (not committed).
+    implementation(files("libs/ogramcore.aar"))
+}

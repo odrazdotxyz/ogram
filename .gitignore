@@ -8,7 +8,7 @@ build/
 # Android
 android/.gradle/
 android/local.properties
-android/app/libs/*.aar
+android/app/libs/
 *.jks
 key.properties
 # iOS
