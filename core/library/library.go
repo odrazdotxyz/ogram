@@ -124,6 +124,24 @@ func ListPhotos(ctx context.Context, fs files.FS) (list []photo.File, truncated 
 	if err != nil || !ok {
 		return nil, false, err
 	}
+	return listFolder(ctx, fs, folder)
+}
+
+// ListFolder is ListPhotos for any folder outside the reserved one (the backup
+// folder, say), with the same rules. A missing folder is an empty list.
+func ListFolder(ctx context.Context, fs files.FS, folder string) ([]photo.File, bool, error) {
+	c, err := files.CleanPath(folder)
+	if err != nil || scaffold.Inside(c) {
+		return nil, false, fmt.Errorf("library: %q cannot be listed: %w", folder, odraz.ErrInvalidPath)
+	}
+	list, truncated, err := listFolder(ctx, fs, c)
+	if errors.Is(err, odraz.ErrNotFound) {
+		return nil, false, nil
+	}
+	return list, truncated, err
+}
+
+func listFolder(ctx context.Context, fs files.FS, folder string) (list []photo.File, truncated bool, err error) {
 	var skipped []error
 	var walk func(dir string) error
 	walk = func(dir string) error {

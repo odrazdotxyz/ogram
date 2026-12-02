@@ -382,3 +382,19 @@ func TestUnreadableManifestListsNothing(t *testing.T) {
 		t.Fatalf("%+v %v %v", list, truncated, err)
 	}
 }
+
+func TestListFolderWithoutAManifest(t *testing.T) {
+	d := fakefs.New()
+	d.Put("/Photos/ogram/2026/11/a.jpg", []byte("a"))
+	d.Put("/Photos/ogram/2026/11/notes.txt", []byte("n"))
+	list, truncated, err := ListFolder(ctx, d, "/Photos/ogram")
+	if err != nil || truncated || len(list) != 1 || list[0].Path != "/Photos/ogram/2026/11/a.jpg" {
+		t.Fatalf("ListFolder = %+v %v %v", list, truncated, err)
+	}
+	if _, _, err := ListFolder(ctx, d, "/.odraz"); !errors.Is(err, odraz.ErrInvalidPath) {
+		t.Fatalf("reserved folder: %v", err)
+	}
+	if list, _, err := ListFolder(ctx, d, "/Missing"); err != nil || len(list) != 0 {
+		t.Fatalf("missing folder: %+v %v", list, err)
+	}
+}

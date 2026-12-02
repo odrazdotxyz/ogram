@@ -25,10 +25,13 @@ const MaxItems = 5000
 // maxThumb bounds a thumbnail read from the drive.
 const maxThumb = 2 << 20
 
-// Test hooks.
+// maxItems is MaxItems; tests lower it.
+var maxItems = MaxItems
+
+// OpenTarget opens the S3 storage's bucket. Tests replace it with an
+// in-memory one.
 var (
-	maxItems   = MaxItems
-	openTarget = func(ctx context.Context, acc accounts.Account, store accounts.SecretStore) (files.FS, error) {
+	OpenTarget = func(ctx context.Context, acc accounts.Account, store accounts.SecretStore) (files.FS, error) {
 		h, err := accounts.Open(ctx, acc, store)
 		if err != nil {
 			return nil, err
@@ -69,7 +72,7 @@ func ConnectS3(ctx context.Context, b *connect.Book, store accounts.SecretStore,
 		if err != nil {
 			return acc, nil, err
 		}
-		fs, err := openTarget(ctx, acc, st)
+		fs, err := OpenTarget(ctx, acc, st)
 		return acc, fs, err
 	}
 	_, fs, err := configure(accounts.NewMemoryStore())
@@ -125,7 +128,7 @@ func Open(ctx context.Context, b *connect.Book, store accounts.SecretStore, driv
 	if err != nil {
 		return nil, err
 	}
-	fs, err := openTarget(ctx, acc, store)
+	fs, err := OpenTarget(ctx, acc, store)
 	if err != nil {
 		return nil, err
 	}

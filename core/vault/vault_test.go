@@ -23,9 +23,9 @@ var srv = connect.Server{Adapter: "testdav", URL: "https://cloud.example.org", D
 
 // withTarget makes ConnectS3 and Open use target instead of a real S3 bucket.
 func withTarget(t *testing.T, target files.FS) {
-	old := openTarget
-	openTarget = func(context.Context, accounts.Account, accounts.SecretStore) (files.FS, error) { return target, nil }
-	t.Cleanup(func() { openTarget = old })
+	old := OpenTarget
+	OpenTarget = func(context.Context, accounts.Account, accounts.SecretStore) (files.FS, error) { return target, nil }
+	t.Cleanup(func() { OpenTarget = old })
 }
 
 func setup(t *testing.T) (*connect.Book, *accounts.MemoryStore, *fakefs.FS, *fakefs.FS) {
