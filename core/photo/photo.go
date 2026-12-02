@@ -31,3 +31,15 @@ type File struct {
 	Kind                   Kind
 	Favorite               bool
 }
+
+// Archived is an item of the archive (in S3, from the drive's record). Taken
+// is when the picture was taken, else when the file was last changed.
+// RestoredPath is where it was restored to, if it was. Favorite is set from
+// the drive's markers.
+type Archived struct {
+	ID, Name, OriginalPath, SHA256, RestoredPath string
+	Size                                         int64
+	Taken                                        time.Time
+	Kind                                         Kind
+	Favorite                                     bool
+}
