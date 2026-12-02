@@ -1,0 +1,227 @@
+// Package index is the phone's record of which phone picture is which server
+// file: a small bbolt database. It is a cache: a damaged file, or one from
+// another schema version, is set aside and replaced by an empty index, which
+// only costs a rescan.
+package index
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"time"
+
+	odraz "github.com/odrazdotxyz/odraz-go-sdk"
+	"go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
+)
+
+// Pair links a phone asset to the server file it was uploaded as.
+type Pair struct {
+	AssetID, ServerPath, SHA256, ETag string
+	Size                              int64
+	SyncedAt                          time.Time
+}
+
+const schema = "1"
+
+// lockWait is how long Open waits for a file another process holds.
+const lockWait = 2 * time.Second
+
+var (
+	bMeta   = []byte("meta")
+	bAssets = []byte("assets")
+	bPaths  = []byte("paths")
+	kSchema = []byte("schema")
+)
+
+// Index is safe for use by several goroutines.
+type Index struct{ db *bbolt.DB }
+
+// Open opens the index at path, creating it if missing. A damaged file, or one
+// with another schema, is renamed to path+".bad" (best effort) and replaced by
+// an empty index. A file held by another process gives an error after about
+// two seconds.
+func Open(path string) (*Index, error) {
+	db, err := openDB(path)
+	if err == nil {
+		if err = prepare(db); err == nil {
+			return &Index{db: db}, nil
+		}
+		db.Close()
+	}
+	if errors.Is(err, berrors.ErrTimeout) {
+		return nil, fmt.Errorf("index: %s is in use by another process: %w", path, err)
+	}
+	if !errors.Is(err, errForeign) && !damaged(err) {
+		return nil, fmt.Errorf("index: open: %w", err)
+	}
+	// Set the old file aside; if that fails, remove it so a fresh one can be made.
+	if rerr := os.Rename(path, path+".bad"); rerr != nil {
+		_ = os.Remove(path)
+	}
+	db, err = openDB(path)
+	if err != nil {
+		return nil, fmt.Errorf("index: open: %w", err)
+	}
+	if err := prepare(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("index: open: %w", err)
+	}
+	return &Index{db: db}, nil
+}
+
+// errForeign means the file is a bbolt database but not one of this schema.
+var errForeign = errors.New("index: another schema")
+
+// errDamaged wraps a panic or a format error from bbolt.
+var errDamaged = errors.New("index: damaged file")
+
+func damaged(err error) bool {
+	return errors.Is(err, errDamaged) || errors.Is(err, berrors.ErrInvalid) ||
+		errors.Is(err, berrors.ErrVersionMismatch) || errors.Is(err, berrors.ErrChecksum)
+}
+
+func openDB(path string) (db *bbolt.DB, err error) {
+	defer func() {
+		if r := recover(); r != nil { // bbolt can panic on a damaged file
+			db, err = nil, fmt.Errorf("%w: %v", errDamaged, r)
+		}
+	}()
+	return bbolt.Open(path, 0o600, &bbolt.Options{Timeout: lockWait})
+}
+
+// prepare stamps a new database and checks an existing one's schema.
+func prepare(db *bbolt.DB) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w: %v", errDamaged, r)
+		}
+	}()
+	return db.Update(func(tx *bbolt.Tx) error {
+		meta := tx.Bucket(bMeta)
+		if meta == nil {
+			empty := true
+			_ = tx.ForEach(func([]byte, *bbolt.Bucket) error { empty = false; return nil })
+			if !empty {
+				return errForeign
+			}
+			var err error
+			if meta, err = tx.CreateBucket(bMeta); err != nil {
+				return err
+			}
+			if err := meta.Put(kSchema, []byte(schema)); err != nil {
+				return err
+			}
+		} else if string(meta.Get(kSchema)) != schema {
+			return errForeign
+		}
+		for _, name := range [][]byte{bAssets, bPaths} {
+			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Close closes the database.
+func (ix *Index) Close() error { return ix.db.Close() }
+
+// Put stores p, replacing any pair with the same AssetID or the same ServerPath
+// (a server file belongs to one asset).
+func (ix *Index) Put(p Pair) error {
+	if p.AssetID == "" || p.ServerPath == "" {
+		return fmt.Errorf("index: a pair needs an asset id and a server path: %w", odraz.ErrInvalidPath)
+	}
+	val, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return ix.db.Update(func(tx *bbolt.Tx) error {
+		assets, paths := tx.Bucket(bAssets), tx.Bucket(bPaths)
+		if old, ok, err := get(assets, p.AssetID); err != nil {
+			return err
+		} else if ok {
+			if err := paths.Delete([]byte(old.ServerPath)); err != nil {
+				return err
+			}
+		}
+		if other := paths.Get([]byte(p.ServerPath)); other != nil {
+			if err := assets.Delete(other); err != nil {
+				return err
+			}
+		}
+		if err := assets.Put([]byte(p.AssetID), val); err != nil {
+			return err
+		}
+		return paths.Put([]byte(p.ServerPath), []byte(p.AssetID))
+	})
+}
+
+// ByAsset returns the pair of a phone asset.
+func (ix *Index) ByAsset(id string) (p Pair, ok bool, err error) {
+	err = ix.db.View(func(tx *bbolt.Tx) error {
+		p, ok, err = get(tx.Bucket(bAssets), id)
+		return err
+	})
+	return p, ok, err
+}
+
+// ByServerPath returns the pair of a server file.
+func (ix *Index) ByServerPath(path string) (p Pair, ok bool, err error) {
+	err = ix.db.View(func(tx *bbolt.Tx) error {
+		id := tx.Bucket(bPaths).Get([]byte(path))
+		if id == nil {
+			return nil
+		}
+		p, ok, err = get(tx.Bucket(bAssets), string(id))
+		return err
+	})
+	return p, ok, err
+}
+
+// Delete removes the pair of a phone asset; a missing one is not an error.
+func (ix *Index) Delete(assetID string) error {
+	return ix.db.Update(func(tx *bbolt.Tx) error {
+		assets := tx.Bucket(bAssets)
+		old, ok, err := get(assets, assetID)
+		if err != nil || !ok {
+			return err
+		}
+		if err := tx.Bucket(bPaths).Delete([]byte(old.ServerPath)); err != nil {
+			return err
+		}
+		return assets.Delete([]byte(assetID))
+	})
+}
+
+// All returns every pair, sorted by AssetID. A value that cannot be read is
+// skipped.
+func (ix *Index) All() ([]Pair, error) {
+	var out []Pair
+	err := ix.db.View(func(tx *bbolt.Tx) error {
+		return tx.Bucket(bAssets).ForEach(func(k, v []byte) error {
+			var p Pair
+			if json.Unmarshal(v, &p) == nil && p.AssetID == string(k) {
+				out = append(out, p)
+			}
+			return nil
+		})
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].AssetID < out[j].AssetID })
+	return out, err
+}
+
+func get(b *bbolt.Bucket, id string) (Pair, bool, error) {
+	v := b.Get([]byte(id))
+	if v == nil {
+		return Pair{}, false, nil
+	}
+	var p Pair
+	if err := json.Unmarshal(v, &p); err != nil || p.AssetID != id {
+		return Pair{}, false, nil // an unreadable value counts as missing
+	}
+	return p, true, nil
+}
