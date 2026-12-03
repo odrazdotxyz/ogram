@@ -10,6 +10,12 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/tool/env.sh"
 : "${ODRAZ_TEST_NEXTCLOUD_URL:?eval \"\$(../archive-companion/testenv/seed.sh nextcloud)\" first}"
+# It deletes /Photos and /.odraz on that server: only a throwaway one on this
+# machine (archive-companion/testenv) is accepted.
+case "$ODRAZ_TEST_NEXTCLOUD_URL" in
+http://localhost:*|http://127.0.0.1:*) ;;
+*) echo "refusing $ODRAZ_TEST_NEXTCLOUD_URL: only a test server on localhost" >&2; exit 2 ;;
+esac
 dev=emulator-5580
 host_url=$ODRAZ_TEST_NEXTCLOUD_URL
 # The emulator reaches this machine's port through adb reverse, as localhost:
@@ -70,7 +76,8 @@ run() {
     --dart-define=NEXTCLOUD_URL="$emu_url" \
     --dart-define=NEXTCLOUD_USER="$user" \
     --dart-define=NEXTCLOUD_PASSWORD="$ODRAZ_TEST_NEXTCLOUD_PASSWORD" 2>&1 | tee "$work/run.log"
-  ! grep -q 'Some tests failed\|No tests ran\|Failed to load' "$work/run.log"
+  # A pass is said so; silence or a missing line is a failure.
+  grep -q 'All tests passed' "$work/run.log" && ! grep -q 'Some tests failed\|No tests ran\|Failed to load' "$work/run.log"
 }
 mode=${1:-test}
 if ! run "$mode"; then

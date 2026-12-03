@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Size
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -24,19 +26,24 @@ import org.json.JSONObject
 
 /**
  * The phone's pictures from MediaStore, on the channel "xyz.odraz.ogram/media":
- * access, request, assets (with their sizes, which the core needs to match
- * pictures by name and size), folders with counts, thumbnails, and an export
- * of one picture to a readable file. An asset's id is its MediaStore id.
+ * access, request (the system dialog), openSettings, assets (with their sizes,
+ * which the core needs to match pictures by name and size), folders with
+ * counts, thumbnails, and export/release of a readable copy. The Images and
+ * Video tables are queried (they honour a partial selection on Android 14).
+ * An asset's id is its MediaStore id.
  */
 class MediaBridge(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, CHANNEL)
     private val workers = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
+    private val exports = File(context.cacheDir, "export")
     private var activity: Activity? = null
     private var pendingRequest: MethodChannel.Result? = null
 
     init {
         channel.setMethodCallHandler(this)
+        // Copies are made for one backup at a time; none is in use at start.
+        workers.execute { exports.listFiles()?.forEach { it.delete() } }
     }
 
     fun attach(a: Activity?) {
@@ -67,23 +74,47 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    /** Called by MainActivity with the answer to the permission dialog. */
+    /**
+     * Called by MainActivity with the answer to the permission dialog. Still
+     * denied, with no reason to show any more: the system will not ask again
+     * ("blocked"), and only the app's settings can allow it.
+     */
     fun onPermissionResult(requestCode: Int) {
         if (requestCode != REQUEST_CODE) return
-        pendingRequest?.success(access())
+        val a = access()
+        val act = activity
+        val answer = if (a == "denied" && act != null && !act.shouldShowRequestPermissionRationale(permissions()[0])) "blocked" else a
+        pendingRequest?.success(answer)
         pendingRequest = null
     }
 
+    private fun openSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        (activity ?: context).startActivity(intent)
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method == "request") {
-            val a = activity
-            if (a == null || pendingRequest != null) {
-                result.success(access())
+        when (call.method) {
+            "request" -> {
+                val a = activity
+                if (a == null || pendingRequest != null) {
+                    result.success(access())
+                    return
+                }
+                pendingRequest = result
+                a.requestPermissions(permissions(), REQUEST_CODE)
                 return
             }
-            pendingRequest = result
-            a.requestPermissions(permissions(), REQUEST_CODE)
-            return
+            "openSettings" -> {
+                try {
+                    openSettings()
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("other", e.javaClass.simpleName, null)
+                }
+                return
+            }
         }
         workers.execute {
             try {
@@ -93,58 +124,68 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                     "folders" -> if (access() == "denied") "[]" else folders()
                     "thumbnail" -> thumbnail(call.argument<String>("id") ?: "", call.argument<Int>("edge") ?: 256)
                     "export" -> export(call.argument<String>("id") ?: "")
+                    "release" -> release(call.argument<String>("id") ?: "").let { null }
                     else -> {
                         main.post { result.notImplemented() }
                         return@execute
                     }
                 }
                 main.post { result.success(v) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 main.post { result.error("other", e.javaClass.simpleName, null) }
             }
         }
     }
 
-    private val files: Uri = MediaStore.Files.getContentUri("external")
-    private val mediaFilter = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (" +
-        "${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
+    private val tables = listOf(
+        Pair(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image"),
+        Pair(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video"),
+    )
 
     internal fun assets(): String {
-        val out = JSONArray()
+        val rows = mutableListOf<Pair<Long, JSONObject>>()
         val cols = arrayOf(
-            MediaStore.Files.FileColumns._ID,
-            MediaStore.Files.FileColumns.DISPLAY_NAME,
-            MediaStore.Files.FileColumns.SIZE,
-            MediaStore.MediaColumns.DATE_TAKEN,
-            MediaStore.Files.FileColumns.DATE_MODIFIED,
-            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
-            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.Images.ImageColumns.DATE_TAKEN, // the same column name for videos
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME,
         )
-        context.contentResolver.query(files, cols, mediaFilter, null, "${MediaStore.MediaColumns.DATE_TAKEN} DESC")?.use { c ->
-            while (c.moveToNext()) {
-                val taken = c.getLong(3).takeIf { it > 0 } ?: (c.getLong(4) * 1000)
-                out.put(
-                    JSONObject()
-                        .put("id", c.getLong(0).toString())
-                        .put("name", c.getString(1) ?: "")
-                        .put("folder", c.getString(5) ?: "")
-                        .put("size", c.getLong(2))
-                        .put("taken", if (taken > 0) Instant.ofEpochMilli(taken).toString().replace(Regex("\\.\\d+Z$"), "Z") else "")
-                        .put("kind", if (c.getInt(6) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) "video" else "image"),
-                )
+        for ((table, kind) in tables) {
+            context.contentResolver.query(table, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val taken = c.getLong(3).takeIf { it > 0 } ?: (c.getLong(4) * 1000)
+                    rows.add(
+                        Pair(
+                            taken,
+                            JSONObject()
+                                .put("id", c.getLong(0).toString())
+                                .put("name", c.getString(1) ?: "")
+                                .put("folder", c.getString(5) ?: "")
+                                .put("size", c.getLong(2))
+                                .put("taken", if (taken > 0) Instant.ofEpochMilli(taken).toString().replace(Regex("\\.\\d+Z$"), "Z") else "")
+                                .put("kind", kind),
+                        ),
+                    )
+                }
             }
         }
+        val out = JSONArray()
+        rows.sortedByDescending { it.first }.forEach { out.put(it.second) }
         return out.toString()
     }
 
     internal fun folders(): String {
         val counts = linkedMapOf<String, Pair<String, Int>>()
-        val cols = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-        context.contentResolver.query(files, cols, mediaFilter, null, null)?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getString(0) ?: continue
-                val prev = counts[id]
-                counts[id] = Pair(c.getString(1) ?: "", (prev?.second ?: 0) + 1)
+        val cols = arrayOf(MediaStore.Images.ImageColumns.BUCKET_ID, MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
+        for ((table, _) in tables) {
+            context.contentResolver.query(table, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val prev = counts[id]
+                    counts[id] = Pair(c.getString(1) ?: "", (prev?.second ?: 0) + 1)
+                }
             }
         }
         val out = JSONArray()
@@ -152,29 +193,29 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         return out.toString()
     }
 
-    /** The content URI of an asset, with its media type. */
-    private fun uriOf(id: String): Uri? {
+    /** The content URI of an asset and its kind. */
+    private fun uriOf(id: String): Pair<Uri, String>? {
         val n = id.toLongOrNull() ?: return null
-        context.contentResolver.query(
-            ContentUris.withAppendedId(files, n), arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE), null, null, null,
-        )?.use { c ->
-            if (!c.moveToFirst()) return null
-            val base = if (c.getInt(0) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        for ((table, kind) in tables) {
+            val uri = ContentUris.withAppendedId(table, n)
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { c ->
+                if (c.moveToFirst()) return Pair(uri, kind)
             }
-            return ContentUris.withAppendedId(base, n)
         }
         return null
     }
 
     internal fun thumbnail(id: String, edge: Int): ByteArray? {
-        val uri = uriOf(id) ?: return null
+        val (uri, kind) = uriOf(id) ?: return null
         val size = edge.coerceIn(64, 1024)
         val bitmap: Bitmap = try {
             if (Build.VERSION.SDK_INT >= 29) {
                 context.contentResolver.loadThumbnail(uri, Size(size, size), null)
+            } else if (kind == "video") {
+                @Suppress("DEPRECATION")
+                MediaStore.Video.Thumbnails.getThumbnail(
+                    context.contentResolver, id.toLong(), MediaStore.Video.Thumbnails.MINI_KIND, null,
+                ) ?: return null
             } else {
                 @Suppress("DEPRECATION")
                 MediaStore.Images.Thumbnails.getThumbnail(
@@ -190,15 +231,29 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         }
     }
 
-    /** Copies the picture to the app's cache (cache/export/<id>) and returns the path. */
+    /**
+     * Copies the picture to the app's cache (cache/export/<id>) and returns the
+     * path; the copy is complete or not there. [release] removes it.
+     */
     internal fun export(id: String): String? {
-        val uri = uriOf(id) ?: return null
-        val dir = File(context.cacheDir, "export").apply { mkdirs() }
-        val target = File(dir, id)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { input.copyTo(it) }
-        } ?: return null
+        val (uri, _) = uriOf(id) ?: return null
+        exports.mkdirs()
+        val target = File(exports, id)
+        val part = File(exports, "$id.part")
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { i -> part.outputStream().use { i.copyTo(it) } }
+            if (!part.renameTo(target)) throw IllegalStateException("export: rename")
+        } catch (e: Throwable) {
+            part.delete()
+            throw e
+        }
         return target.path
+    }
+
+    internal fun release(id: String) {
+        if (id.toLongOrNull() == null) return // ids are numbers: no path tricks
+        File(exports, id).delete()
     }
 
     companion object {
