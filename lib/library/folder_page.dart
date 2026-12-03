@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/core.dart';
 import '../photos/photo_tile.dart';
 import '../services.dart';
+import '../viewer/viewer_page.dart';
 
 /// A folder's pictures: a phone album, a server folder, or the favorites.
 class FolderPage extends StatelessWidget {
@@ -45,7 +46,10 @@ class FolderPage extends StatelessWidget {
                     crossAxisSpacing: 2,
                   ),
                   itemCount: entries.length,
-                  itemBuilder: (context, i) => PhotoTile(entry: entries[i]),
+                  itemBuilder: (context, i) => PhotoTile(
+                    entry: entries[i],
+                    onTap: () => openViewer(context, entries, entries[i]),
+                  ),
                 ),
         );
       },

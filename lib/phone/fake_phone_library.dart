@@ -65,9 +65,14 @@ class FakePhoneLibrary implements PhoneLibrary {
     ]);
   }
 
+  /// Told of every [thumbnail] call.
+  void Function(String id, int edge)? onThumbnail;
+
   @override
-  Future<Uint8List?> thumbnail(String id, int edge) async =>
-      thumbnails[id] ?? thumbnailBytes;
+  Future<Uint8List?> thumbnail(String id, int edge) async {
+    onThumbnail?.call(id, edge);
+    return thumbnails[id] ?? thumbnailBytes;
+  }
 
   @override
   Future<String?> exportPath(String id) async => null;
