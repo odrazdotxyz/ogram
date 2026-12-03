@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.ExifInterface
 import android.os.Build
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
@@ -14,10 +15,12 @@ import io.flutter.plugin.common.BinaryMessenger
 import java.io.File
 import java.nio.ByteBuffer
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -71,8 +74,39 @@ class MediaBridgeTest {
         theirs = ShellPicture(context)
     }
 
+    private val extra = mutableListOf<android.net.Uri>()
+
+    /** A [w] × [h] JPEG in Pictures/ogramtest, with an EXIF orientation when [orientation] is set. */
+    private fun insertJpeg(w: Int, h: Int, orientation: Int? = null): Pair<String, ByteArray> {
+        val tmp = File.createTempFile("ogram", ".jpg", context.cacheDir)
+        tmp.outputStream().use { out ->
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
+                .compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        if (orientation != null) {
+            ExifInterface(tmp.path).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+                saveAttributes()
+            }
+        }
+        val bytes = tmp.readBytes()
+        tmp.delete()
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "ogram-test-${System.nanoTime()}.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ogramtest")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        extra.add(uri)
+        return Pair(uri.lastPathSegment!!, bytes)
+    }
+
     @After
     fun tearDown() {
+        extra.forEach { context.contentResolver.delete(it, null, null) }
         inserted?.let { context.contentResolver.delete(it, null, null) }
         theirs.remove()
         bridge.close()
@@ -95,6 +129,34 @@ class MediaBridgeTest {
         assertEquals(mine.getLong("size"), File(path).length())
         bridge.release(id)
         assertFalse("the export stayed", File(path).exists())
+    }
+
+    @Test
+    fun detailsOfAPicture() {
+        val (id, _) = insertJpeg(40, 30)
+        val d = JSONObject(bridge.details(id)!!)
+        assertEquals(40, d.getInt("width"))
+        assertEquals(30, d.getInt("height"))
+        assertEquals("image/jpeg", d.getString("mime"))
+        assertEquals("Pictures/ogramtest", d.getString("folderPath"))
+        assertTrue(d.getString("uri"), d.getString("uri").startsWith("content://media/"))
+        assertFalse(d.has("durationMs"))
+    }
+
+    @Test
+    fun detailsSwapsForOrientation() {
+        val (id, _) = insertJpeg(40, 30, ExifInterface.ORIENTATION_ROTATE_90)
+        val d = JSONObject(bridge.details(id)!!)
+        assertEquals(30, d.getInt("width"))
+        assertEquals(40, d.getInt("height"))
+    }
+
+    @Test
+    fun originalIsTheFile() {
+        val (id, bytes) = insertJpeg(40, 30)
+        assertTrue(bytes.contentEquals(bridge.original(id)))
+        assertNull(bridge.original("999999999"))
+        assertNull(bridge.details("999999999"))
     }
 
     @Test

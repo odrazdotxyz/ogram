@@ -19,6 +19,38 @@ class PhoneFolder {
   final int count;
 }
 
+/// What the viewer needs to know of a phone picture or video.
+class PhoneDetails {
+  const PhoneDetails({
+    required this.uri,
+    required this.mime,
+    required this.width,
+    required this.height,
+    required this.folderPath,
+    this.duration,
+  });
+
+  factory PhoneDetails.fromJson(Map<String, dynamic> j) => PhoneDetails(
+    uri: j['uri'] as String,
+    mime: j['mime'] as String,
+    width: (j['width'] as num).toInt(),
+    height: (j['height'] as num).toInt(),
+    folderPath: j['folderPath'] as String,
+    duration: j['durationMs'] == null
+        ? null
+        : Duration(milliseconds: (j['durationMs'] as num).toInt()),
+  );
+
+  /// [uri]: the content URI; [folderPath]: where it is, e.g. "DCIM/Camera".
+  final String uri, mime, folderPath;
+
+  /// The size in pixels as displayed (the orientation applied); 0 when unknown.
+  final int width, height;
+
+  /// A video's length; null for a picture.
+  final Duration? duration;
+}
+
 /// The phone's media library. Without access it has no pictures and no
 /// folders; it never throws for that.
 abstract class PhoneLibrary {
@@ -45,6 +77,17 @@ abstract class PhoneLibrary {
 
   /// Removes the copy [exportPath] made.
   Future<void> release(String id);
+
+  /// The picture's details; null when it is gone or not readable.
+  Future<PhoneDetails?> details(String id);
+
+  /// The picture's bytes, for the viewer; null when it is gone, a video, or
+  /// larger than 64 MiB.
+  Future<Uint8List?> original(String id);
+
+  /// Opens the system's share sheet; false when the picture is gone or there
+  /// is nothing to share from.
+  Future<bool> share(String id);
 }
 
 /// One row per name (two albums of the same name are counted together, as

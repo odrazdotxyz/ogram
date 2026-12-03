@@ -2,6 +2,7 @@ package xyz.odraz.ogram
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -28,7 +29,8 @@ import org.json.JSONObject
  * The phone's pictures from MediaStore, on the channel "xyz.odraz.ogram/media":
  * access, request (the system dialog), openSettings, assets (with their sizes,
  * which the core needs to match pictures by name and size), folders with
- * counts, thumbnails, and export/release of a readable copy. The Images and
+ * counts, thumbnails, export/release of a readable copy, and for the viewer a
+ * picture's details, its bytes, and the system's share sheet. The Images and
  * Video tables are queried (they honour a partial selection on Android 14).
  * An asset's id is its MediaStore id.
  */
@@ -106,6 +108,10 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                 a.requestPermissions(permissions(), REQUEST_CODE)
                 return
             }
+            "share" -> {
+                result.success(share(call.argument<String>("id") ?: ""))
+                return
+            }
             "openSettings" -> {
                 try {
                     openSettings()
@@ -125,6 +131,8 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                     "thumbnail" -> thumbnail(call.argument<String>("id") ?: "", call.argument<Int>("edge") ?: 256)
                     "export" -> export(call.argument<String>("id") ?: "")
                     "release" -> release(call.argument<String>("id") ?: "").let { null }
+                    "details" -> details(call.argument<String>("id") ?: "")
+                    "original" -> original(call.argument<String>("id") ?: "")
                     else -> {
                         main.post { result.notImplemented() }
                         return@execute
@@ -251,6 +259,67 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         return target.path
     }
 
+    /**
+     * What the viewer needs to know of an asset, as JSON: its content URI,
+     * mime type, size in pixels as displayed (swapped for a 90° or 270°
+     * orientation), its folder ("DCIM/Camera"), and a video's length. Null
+     * when the asset is gone or not readable.
+     */
+    internal fun details(id: String): String? {
+        val (uri, kind) = uriOf(id) ?: return null
+        val folderCol = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
+        val extraCol = if (kind == "video") MediaStore.Video.VideoColumns.DURATION else MediaStore.Images.ImageColumns.ORIENTATION
+        val cols = arrayOf(MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.MIME_TYPE, folderCol, extraCol)
+        context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            var w = c.getInt(0)
+            var h = c.getInt(1)
+            val out = JSONObject()
+                .put("uri", uri.toString())
+                .put("mime", c.getString(2) ?: "")
+                .put("folderPath", (c.getString(3) ?: "").trimEnd('/'))
+            if (kind == "video") {
+                if (!c.isNull(4)) out.put("durationMs", c.getLong(4))
+            } else if (c.getInt(4) % 180 == 90) {
+                w = h.also { h = w }
+            }
+            return out.put("width", w).put("height", h).toString()
+        }
+        return null
+    }
+
+    /** The bytes of a picture for the viewer; null for a video, a gone asset or one over [MAX_ORIGINAL]. */
+    internal fun original(id: String): ByteArray? {
+        val (uri, kind) = uriOf(id) ?: return null
+        if (kind != "image") return null
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c ->
+            if (!c.moveToFirst() || c.getLong(0) > MAX_ORIGINAL) return null
+        }
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        return input.use { i ->
+            val bytes = i.readBytes()
+            if (bytes.size > MAX_ORIGINAL) null else bytes
+        }
+    }
+
+    /** Opens the system's share sheet with the asset; false when it is gone or there is no activity. */
+    internal fun share(id: String): Boolean {
+        val a = activity ?: return false
+        val (uri, _) = uriOf(id) ?: return false
+        val mime = context.contentResolver.getType(uri) ?: "*/*"
+        val send = Intent(Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri("", uri)
+        return try {
+            a.startActivity(Intent.createChooser(send, null))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     internal fun release(id: String) {
         if (id.toLongOrNull() == null) return // ids are numbers: no path tricks
         File(exports, id).delete()
@@ -259,5 +328,6 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     companion object {
         const val CHANNEL = "xyz.odraz.ogram/media"
         const val REQUEST_CODE = 4810
+        const val MAX_ORIGINAL = 64L * 1024 * 1024
     }
 }
