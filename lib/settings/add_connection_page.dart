@@ -38,8 +38,7 @@ class AddConnectionPage extends StatefulWidget {
   State<AddConnectionPage> createState() => _AddConnectionPageState();
 }
 
-class _AddConnectionPageState extends State<AddConnectionPage>
-    with WidgetsBindingObserver {
+class _AddConnectionPageState extends State<AddConnectionPage> {
   _Kind _kind = _Kind.opencloud;
   bool _form = false;
   bool _busy = false;
@@ -49,16 +48,20 @@ class _AddConnectionPageState extends State<AddConnectionPage>
   final _secret = TextEditingController();
   NextcloudPoller? _poller;
 
+  Services? _services; // kept for dispose, which cannot look it up
+
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _services = Services.of(context);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _poller?.stop();
+    if (_services?.nextcloudLogin.value == _poller) {
+      _services?.nextcloudLogin.value = null;
+    }
     _url.dispose();
     _user.dispose();
     _secret.dispose();
@@ -137,6 +140,11 @@ class _AddConnectionPageState extends State<AddConnectionPage>
     } on CoreException {
       await s.pending.set(null);
       rethrow;
+    } on Exception {
+      // The browser could not be opened at all (no browser, say).
+      await s.core.cancelLogin();
+      await s.pending.set(null);
+      if (mounted) setState(() => _error = 'The browser could not be opened');
     }
   });
 
@@ -153,25 +161,35 @@ class _AddConnectionPageState extends State<AddConnectionPage>
 
   void _startPolling() {
     final s = Services.of(context);
-    _poller ??= NextcloudPoller(
+    // One Nextcloud login at a time: this one replaces any other being polled.
+    s.nextcloudLogin.value?.stop();
+    final poller = NextcloudPoller(
       core: s.core,
       pending: s.pending,
       onDone: (server) {
-        _poller = null;
+        _release();
         if (server != null && mounted) _connected();
       },
       onError: (code) {
+        _release();
         if (mounted) setState(() => _error = errorText(code));
       },
     );
-    _poller!.start();
+    _poller = poller;
+    s.nextcloudLogin.value = poller..start();
     setState(() {});
+  }
+
+  void _release() {
+    final s = Services.of(context);
+    if (s.nextcloudLogin.value == _poller) s.nextcloudLogin.value = null;
+    _poller = null;
   }
 
   Future<void> _cancelNextcloud() async {
     final s = Services.of(context);
     _poller?.stop();
-    _poller = null;
+    _release();
     await s.core.cancelLogin();
     await s.pending.set(null);
     if (mounted) setState(() {});

@@ -48,8 +48,7 @@ String dayLabel(DateTime day, DateTime now) {
 }
 
 /// The merged timeline of the phone and the server, filtered and grouped by
-/// day. One refresh at a time wins: a later refresh replaces an earlier one's
-/// result. An error keeps the last good timeline and sets [error] (a code).
+/// day. A later refresh replaces an earlier one's result.
 class TimelineModel extends ChangeNotifier {
   TimelineModel({
     required this.core,
@@ -65,8 +64,15 @@ class TimelineModel extends ChangeNotifier {
   PhoneAccess access = PhoneAccess.granted;
   bool partial = false;
   bool loading = false;
+
+  /// What went wrong at the last refresh: a core code, "phone" (the phone's
+  /// pictures could not be read) or "other"; null when nothing did.
   String? error;
   int _generation = 0;
+
+  /// Changes after each refresh that brought a timeline (the Library listens
+  /// to it, not to the filters).
+  final ValueNotifier<int> loaded = ValueNotifier(0);
 
   Show _show = Show.all;
   bool _favoritesOnly = false;
@@ -89,25 +95,38 @@ class TimelineModel extends ChangeNotifier {
   /// Every entry, unfiltered (the Library counts from it).
   List<TimelineEntry> get all => _all;
 
+  /// Reads the phone and asks the core; notifies once, when done. A failure
+  /// of the phone's side still shows the server's pictures (error "phone"); a
+  /// failure of the core keeps the last good timeline (error: its code).
   Future<void> refresh() async {
     final gen = ++_generation;
     // Each refresh is its own operation: the core runs one call per name, and
     // the earlier refresh's answer would be thrown away anyway.
     if (gen > 1) core.cancel('timeline-${gen - 1}').ignore();
     loading = true;
-    notifyListeners();
+    String? phoneError;
+    var a = PhoneAccess.denied;
+    var assets = const <Asset>[];
     try {
-      final a = await phone.access();
-      final assets = await phone.assets();
+      a = await phone.access();
+      assets = await phone.assets();
+    } catch (_) {
+      phoneError = 'phone';
+    }
+    try {
       final t = await core.timeline(assets, op: 'timeline-$gen');
       if (gen != _generation) return;
       access = a;
       _all = t.entries;
       partial = t.partial;
-      error = null;
+      error = phoneError;
+      loaded.value++;
     } on CoreException catch (e) {
       if (gen != _generation) return;
       error = e.code;
+    } catch (_) {
+      if (gen != _generation) return;
+      error = 'other';
     } finally {
       if (gen == _generation) {
         loading = false;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/core.dart';
 import '../phone/phone_library.dart';
 import '../services.dart';
 import '../shell/top_bar.dart';
@@ -17,8 +18,34 @@ class PhotosTab extends StatefulWidget {
   State<PhotosTab> createState() => _PhotosTabState();
 }
 
+/// One row of the grid: a day's header, or up to three pictures.
+class _Row {
+  const _Row.header(this.label) : entries = const [];
+  const _Row.tiles(this.entries) : label = null;
+
+  final String? label;
+  final List<TimelineEntry> entries;
+}
+
+/// The day sections as one flat list of rows: the list builds only the rows
+/// on screen, however many days there are.
+List<_Row> _rowsOf(List<DaySection> sections) => [
+  for (final s in sections) ...[
+    _Row.header(s.label),
+    for (var i = 0; i < s.entries.length; i += 3)
+      _Row.tiles(
+        s.entries.sublist(
+          i,
+          i + 3 > s.entries.length ? s.entries.length : i + 3,
+        ),
+      ),
+  ],
+];
+
 class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
   TimelineModel? _model;
+  List<DaySection>? _rowsFor;
+  List<_Row> _rows = const [];
 
   @override
   void initState() {
@@ -51,64 +78,102 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
     return _model!.refresh();
   }
 
+  List<_Row> _rowsNow(TimelineModel m) {
+    final sections = m.sections;
+    if (!identical(sections, _rowsFor)) {
+      _rowsFor = sections;
+      _rows = _rowsOf(sections);
+    }
+    return _rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _model!;
     return ListenableBuilder(
       listenable: m,
-      builder: (context, _) => Scaffold(
-        appBar: TopBar(below: _FilterRow(model: m)),
-        body: RefreshIndicator(
-          onRefresh: _refresh,
-          child: CustomScrollView(
-            slivers: [
-              if (m.access == PhoneAccess.denied)
-                SliverToBoxAdapter(child: _AllowRow(onAllow: _allow)),
-              if (m.access == PhoneAccess.limited)
-                const SliverToBoxAdapter(
-                  child: _Note(
-                    icon: Icons.photo_outlined,
-                    text: 'Showing the photos you allowed',
+      builder: (context, _) {
+        final rows = _rowsNow(m);
+        final denied =
+            m.access == PhoneAccess.denied || m.access == PhoneAccess.blocked;
+        return Scaffold(
+          appBar: TopBar(below: _FilterRow(model: m)),
+          body: RefreshIndicator(
+            onRefresh: _refresh,
+            child: CustomScrollView(
+              slivers: [
+                if (denied)
+                  SliverToBoxAdapter(child: _AllowRow(onAllow: _allow)),
+                if (m.access == PhoneAccess.limited)
+                  const SliverToBoxAdapter(
+                    child: _Note(
+                      icon: Icons.photo_outlined,
+                      text: 'Showing the photos you allowed',
+                    ),
                   ),
-                ),
-              if (m.partial || m.error == 'offline' || m.error == 'partial')
-                const SliverToBoxAdapter(
-                  child: _Note(
-                    icon: Icons.cloud_off_outlined,
-                    text: 'Server not reachable',
+                if (m.partial || m.error == 'offline' || m.error == 'partial')
+                  const SliverToBoxAdapter(
+                    child: _Note(
+                      icon: Icons.cloud_off_outlined,
+                      text: 'Server not reachable',
+                    ),
                   ),
-                ),
-              if (m.error != null &&
-                  m.error != 'offline' &&
-                  m.error != 'partial')
-                SliverToBoxAdapter(
-                  child: _Note(
-                    icon: Icons.error_outline,
-                    text: 'Some pictures could not be shown (${m.error})',
+                if (m.error == 'phone')
+                  const SliverToBoxAdapter(
+                    child: _Note(
+                      icon: Icons.phone_android,
+                      text: "This phone's pictures could not be read",
+                    ),
                   ),
-                ),
-              for (final s in m.sections) ...[
-                SliverToBoxAdapter(child: _DayHeader(label: s.label)),
-                SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 2,
-                    crossAxisSpacing: 2,
+                if (m.error != null &&
+                    !const ['offline', 'partial', 'phone'].contains(m.error))
+                  SliverToBoxAdapter(
+                    child: _Note(
+                      icon: Icons.error_outline,
+                      text: 'Some pictures could not be shown (${m.error})',
+                    ),
                   ),
-                  itemCount: s.entries.length,
-                  itemBuilder: (context, i) => PhotoTile(entry: s.entries[i]),
+                SliverList.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, i) {
+                    final r = rows[i];
+                    if (r.label != null) return DayHeader(label: r.label!);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Row(
+                        children: [
+                          for (var k = 0; k < 3; k++) ...[
+                            if (k > 0) const SizedBox(width: 2),
+                            Expanded(
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: k < r.entries.length
+                                    ? PhotoTile(entry: r.entries[k])
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
+                const SliverToBoxAdapter(child: SizedBox(height: 16)),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
+  /// Asks for access; when the system no longer asks (denied for good), opens
+  /// the app's settings page, where it can still be allowed.
   Future<void> _allow() async {
-    await Services.of(context).phone.request();
+    final phone = Services.of(context).phone;
+    if (await phone.request() == PhoneAccess.blocked) {
+      await phone.openSettings();
+    }
     await _model!.refresh();
   }
 }
@@ -178,8 +243,9 @@ class _FilterRow extends StatelessWidget {
   }
 }
 
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.label});
+/// A day's header in the grid.
+class DayHeader extends StatelessWidget {
+  const DayHeader({super.key, required this.label});
 
   final String label;
 

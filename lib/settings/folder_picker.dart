@@ -35,7 +35,9 @@ class _FolderPickerState extends State<FolderPicker> {
       final f = await Services.of(context).core.listFolders(path);
       if (mounted) setState(() => _folders = f);
     } on CoreException catch (e) {
-      if (mounted) setState(() => _error = errorText(e.code));
+      if (mounted) {
+        setState(() => _error = errorText(e.code, where: Where.folder));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -54,7 +56,9 @@ class _FolderPickerState extends State<FolderPicker> {
       Navigator.of(context).popUntil((r) => r.isFirst);
       s.timeline.refresh();
     } on CoreException catch (e) {
-      if (mounted) setState(() => _error = errorText(e.code));
+      if (mounted) {
+        setState(() => _error = errorText(e.code, where: Where.folder));
+      }
     }
   }
 

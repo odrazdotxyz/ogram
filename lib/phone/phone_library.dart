@@ -3,8 +3,9 @@ import 'dart:typed_data';
 import '../core/models.dart';
 
 /// What the user allowed of the phone's pictures. [limited]: only the ones
-/// they picked (Android 14 and later).
-enum PhoneAccess { granted, limited, denied }
+/// they picked (Android 14 and later). [blocked]: denied for good, the system
+/// shows no dialog any more (only an answer of [PhoneLibrary.request]).
+enum PhoneAccess { granted, limited, denied, blocked }
 
 /// A folder (album) on the phone.
 class PhoneFolder {
@@ -23,8 +24,12 @@ class PhoneFolder {
 abstract class PhoneLibrary {
   Future<PhoneAccess> access();
 
-  /// Asks the user (the system's dialog) and returns what they allowed.
+  /// Asks the user (the system's dialog) and returns what they allowed;
+  /// [PhoneAccess.blocked] when the system no longer asks.
   Future<PhoneAccess> request();
+
+  /// Opens the app's page of the system settings (to allow access there).
+  Future<void> openSettings();
 
   /// Every picture and video, newest first.
   Future<List<Asset>> assets();
@@ -37,13 +42,26 @@ abstract class PhoneLibrary {
 
   /// A readable file of the picture (a copy in the app's cache), for backup.
   Future<String?> exportPath(String id);
+
+  /// Removes the copy [exportPath] made.
+  Future<void> release(String id);
 }
 
-/// Camera first, then by name without regard to case.
-List<PhoneFolder> sortFolders(List<PhoneFolder> f) => [...f]
-  ..sort((a, b) {
+/// One row per name (two albums of the same name are counted together, as
+/// their pictures show together), Camera first, then by name without regard
+/// to case.
+List<PhoneFolder> sortFolders(List<PhoneFolder> f) {
+  final byName = <String, PhoneFolder>{};
+  for (final x in f) {
+    final had = byName[x.name];
+    byName[x.name] = had == null
+        ? x
+        : PhoneFolder(id: had.id, name: x.name, count: had.count + x.count);
+  }
+  return byName.values.toList()..sort((a, b) {
     if ((a.name == 'Camera') != (b.name == 'Camera')) {
       return a.name == 'Camera' ? -1 : 1;
     }
     return a.name.toLowerCase().compareTo(b.name.toLowerCase());
   });
+}

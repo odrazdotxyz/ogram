@@ -16,6 +16,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.bar,
     required this.barLine,
     required this.badge,
+    required this.error,
   });
 
   final String name;
@@ -31,6 +32,9 @@ class Palette extends ThemeExtension<Palette> {
       barLine,
       badge;
 
+  /// Error text: 4.5:1 or more on page and raised.
+  final Color error;
+
   static const light = Palette(
     name: 'Light',
     brightness: Brightness.light,
@@ -44,6 +48,7 @@ class Palette extends ThemeExtension<Palette> {
     bar: Color(0xEBFFFFFF), // white at 92 %
     barLine: Color(0xFFD9DCE3),
     badge: Color(0xA8111827), // ink at 66 %
+    error: Color(0xFFDC2626),
   );
 
   static const dark = Palette(
@@ -59,6 +64,7 @@ class Palette extends ThemeExtension<Palette> {
     bar: Color(0xE61A044C), // at 90 %
     barLine: Color(0x8C6B4FD8), // purple at 55 %
     badge: Color(0xB80F0133), // at 72 %
+    error: Color(0xFFFCA5A5),
   );
 
   static const oled = Palette(
@@ -74,6 +80,7 @@ class Palette extends ThemeExtension<Palette> {
     bar: Color(0xF00E0820), // at 94 %
     barLine: Color(0x736B4FD8), // purple at 45 %
     badge: Color(0xB8000000), // black at 72 %
+    error: Color(0xFFFCA5A5),
   );
 
   static const all = [light, dark, oled];

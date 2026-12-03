@@ -16,6 +16,7 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   PhoneAccess _parse(String? s) => switch (s) {
     'granted' => PhoneAccess.granted,
     'limited' => PhoneAccess.limited,
+    'blocked' => PhoneAccess.blocked,
     _ => PhoneAccess.denied,
   };
 
@@ -27,7 +28,13 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   Future<PhoneAccess> request() async =>
       _parse(await _channel.invokeMethod<String>('request'));
 
-  Future<bool> get _allowed async => await access() != PhoneAccess.denied;
+  @override
+  Future<void> openSettings() => _channel.invokeMethod<void>('openSettings');
+
+  Future<bool> get _allowed async {
+    final a = await access();
+    return a == PhoneAccess.granted || a == PhoneAccess.limited;
+  }
 
   @override
   Future<List<Asset>> assets() async {
@@ -60,4 +67,8 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   @override
   Future<String?> exportPath(String id) =>
       _channel.invokeMethod<String>('export', {'id': id});
+
+  @override
+  Future<void> release(String id) =>
+      _channel.invokeMethod<void>('release', {'id': id});
 }

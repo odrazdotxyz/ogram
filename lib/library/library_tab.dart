@@ -27,45 +27,57 @@ class _LibraryTabState extends State<LibraryTab> {
   int _trash = 0;
   int _trashDays = 30;
   TimelineModel? _timeline;
+  int _generation = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_timeline == null) {
-      _timeline = Services.of(context).timeline..addListener(_load);
+      // Reload when a timeline arrives, not on every filter change.
+      _timeline = Services.of(context).timeline..loaded.addListener(_load);
       _load();
     }
   }
 
   @override
   void dispose() {
-    _timeline?.removeListener(_load);
+    _timeline?.loaded.removeListener(_load);
     super.dispose();
   }
 
+  /// Reads the folders and counts. What cannot be read now (the server is not
+  /// reachable) stays as it was shown; an earlier load that ends later is
+  /// ignored.
   Future<void> _load() async {
+    final gen = ++_generation;
     final s = Services.of(context);
-    Server? server;
-    PhotosFolder? photos;
-    var folders = const <Folder>[];
+    var server = _server, photos = _photos, folders = _serverFolders;
     var trash = _trash, days = _trashDays;
     try {
-      server = await s.core.server();
-      if (server != null) {
-        photos = await s.core.photosFolder();
-        if (photos.chosen) folders = await s.core.listFolders(photos.folder);
-      }
+      final now = await s.core.server();
+      var nowPhotos = now == null ? null : await s.core.photosFolder();
+      final nowFolders = nowPhotos != null && nowPhotos.chosen
+          ? await s.core.listFolders(nowPhotos.folder)
+          : const <Folder>[];
+      server = now;
+      photos = nowPhotos;
+      folders = nowFolders;
     } on CoreException {
-      // shown as it was; the Photos tab says when the server is not reachable
+      // as it was; the Photos tab says when the server is not reachable
     }
     try {
       trash = (await s.core.trashList()).length;
       days = (await s.core.settings()).trashDays;
     } on CoreException {
-      // keep the last counts
+      // the last counts
     }
-    final phone = await s.phone.folders();
-    if (!mounted) return;
+    var phone = _phoneFolders;
+    try {
+      phone = await s.phone.folders();
+    } catch (_) {
+      // as it was
+    }
+    if (!mounted || gen != _generation) return;
     setState(() {
       _server = server;
       _photos = photos;
