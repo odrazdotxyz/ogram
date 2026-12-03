@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../core/core.dart';
 import '../phone/phone_library.dart';
+import '../services.dart';
+import '../theme/appearance.dart';
+import '../theme/ogram_theme.dart';
 import '../theme/palette.dart';
 import 'format.dart';
 
@@ -13,25 +16,49 @@ Future<void> showInfo(
   TimelineEntry entry,
   PhoneDetails? details,
 ) {
-  final p = Theme.of(context).extension<Palette>()!;
+  final appearance = Services.of(context).appearance;
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: p.raised,
+    backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    showDragHandle: true,
-    builder: (context) => DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.5,
-      minChildSize: 0.3,
-      maxChildSize: 0.9,
-      builder: (context, scroll) => ListView(
-        controller: scroll,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          for (final (label, value) in infoRows(entry, details))
-            _Row(label: label, value: value, palette: p),
-        ],
-      ),
+    // The route keeps the theme it was opened in: the sheet follows the
+    // appearance itself.
+    builder: (context) => ValueListenableBuilder<Appearance>(
+      valueListenable: appearance,
+      builder: (context, a, _) {
+        final p = paletteFor(a, MediaQuery.platformBrightnessOf(context));
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.5,
+          minChildSize: 0.3,
+          maxChildSize: 0.9,
+          builder: (context, scroll) => Material(
+            color: p.raised,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: ListView(
+              controller: scroll,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 16),
+                    width: 32,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: p.muted,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                for (final (label, value) in infoRows(entry, details))
+                  _Row(label: label, value: value, palette: p),
+              ],
+            ),
+          ),
+        );
+      },
     ),
   );
 }

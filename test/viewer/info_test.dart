@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/models.dart';
+import 'package:ogram/theme/appearance.dart';
+import 'package:ogram/theme/palette.dart';
 import 'package:ogram/viewer/format.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -107,6 +109,18 @@ void main() {
     await tester.tap(find.byTooltip('Share'));
     await tester.pump();
     expect(find.text('This picture could not be shared.'), findsOneWidget);
+  });
+
+  testWidgets('the Info sheet follows the theme', (tester) async {
+    final s = viewerServices([p1]);
+    await pumpApp(tester, appearance: Appearance.dark, services: s);
+    await openInfo(tester, p1);
+    await s.appearance.set(Appearance.light);
+    await tester.pumpAndSettle();
+    final sheet = tester.widget<Material>(
+      find.ancestor(of: row('Taken'), matching: find.byType(Material)).first,
+    );
+    expect(sheet.color, Palette.light.raised);
   });
 
   for (final a in themes) {
