@@ -55,7 +55,21 @@ adb -s $dev shell pm grant xyz.odraz.ogram android.permission.READ_MEDIA_IMAGES
 adb -s $dev shell pm grant xyz.odraz.ogram android.permission.READ_MEDIA_VIDEO
 
 adb -s $dev wait-for-device
-flutter test integration_test -d $dev \
-  --dart-define=NEXTCLOUD_URL="$emu_url" \
-  --dart-define=NEXTCLOUD_USER="$user" \
-  --dart-define=NEXTCLOUD_PASSWORD="$ODRAZ_TEST_NEXTCLOUD_PASSWORD"
+# Flutter 3.41 sometimes starts its debugging service (DDS) before the app's VM
+# service answers ("Failed to start Dart Development Service"): that start, and
+# only that, is retried once. A failing test is never retried.
+run() {
+  flutter test integration_test -d $dev ${E2E_FLAGS:-} \
+    --dart-define=NEXTCLOUD_URL="$emu_url" \
+    --dart-define=NEXTCLOUD_USER="$user" \
+    --dart-define=NEXTCLOUD_PASSWORD="$ODRAZ_TEST_NEXTCLOUD_PASSWORD" 2>&1 | tee "$work/run.log"
+  ! grep -q 'Some tests failed\|No tests ran\|Failed to load' "$work/run.log"
+}
+if ! run; then
+  if grep -q 'Failed to start Dart Development Service' "$work/run.log"; then
+    echo "retrying: the debugging service did not start" >&2
+    run
+  else
+    exit 1
+  fi
+fi
