@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../core/core.dart';
+import '../phone/phone_library.dart';
 import '../photos/photo_tile.dart';
+import '../services.dart';
+import 'info_sheet.dart';
 import 'picture_view.dart';
 import 'video_view.dart';
 
@@ -59,6 +62,36 @@ class _ViewerPageState extends State<ViewerPage> {
   bool _zoomed = false;
 
   TimelineEntry get _current => widget.entries[_index];
+  double _dragged = 0;
+  bool _infoOpen = false;
+
+  Future<void> _info() async {
+    if (_infoOpen) return;
+    _infoOpen = true;
+    final e = _current;
+    try {
+      PhoneDetails? d;
+      try {
+        d = await Services.of(context).phone.details(e.phone!.id);
+      } catch (_) {}
+      if (mounted) await showInfo(context, e, d);
+    } finally {
+      _infoOpen = false;
+    }
+  }
+
+  Future<void> _share() async {
+    final ok = await Services.of(
+      context,
+    ).phone.share(_current.phone!.id).catchError((Object _) => false);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('This picture could not be shared.')),
+        );
+    }
+  }
 
   @override
   void dispose() {
@@ -82,6 +115,16 @@ class _ViewerPageState extends State<ViewerPage> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _chrome = !_chrome),
+        // Up, when the picture is not zoomed in: its Info.
+        onVerticalDragEnd: _zoomed
+            ? null
+            : (d) {
+                if (_dragged < -80 || (d.primaryVelocity ?? 0) < -600) {
+                  _info();
+                }
+              },
+        onVerticalDragUpdate: _zoomed ? null : (d) => _dragged += d.delta.dy,
+        onVerticalDragStart: _zoomed ? null : (_) => _dragged = 0,
         child: body,
       ),
     );
@@ -110,7 +153,11 @@ class _ViewerPageState extends State<ViewerPage> {
               left: 0,
               right: 0,
               top: 0,
-              child: _TopLine(label: whereLabel(_current)),
+              child: _TopLine(
+                label: whereLabel(_current),
+                onShare: _share,
+                onInfo: _info,
+              ),
             ),
         ],
       ),
@@ -119,9 +166,14 @@ class _ViewerPageState extends State<ViewerPage> {
 }
 
 class _TopLine extends StatelessWidget {
-  const _TopLine({required this.label});
+  const _TopLine({
+    required this.label,
+    required this.onShare,
+    required this.onInfo,
+  });
 
   final String label;
+  final VoidCallback onShare, onInfo;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -141,6 +193,16 @@ class _TopLine extends StatelessWidget {
               style: const TextStyle(color: Colors.white, fontSize: 14),
               overflow: TextOverflow.ellipsis,
             ),
+          ),
+          IconButton(
+            tooltip: 'Share',
+            icon: const Icon(Icons.share_outlined, color: Colors.white),
+            onPressed: onShare,
+          ),
+          IconButton(
+            tooltip: 'Info',
+            icon: const Icon(Icons.info_outline, color: Colors.white),
+            onPressed: onInfo,
           ),
         ],
       ),
