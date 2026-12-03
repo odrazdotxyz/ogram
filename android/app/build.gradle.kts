@@ -41,6 +41,16 @@ flutter {
     source = "../.."
 }
 
+// integration_test brings androidx.test:runner 1.2.0 into the app, which the
+// instrumented tests' newer AndroidX Test cannot share: use the newer one.
+configurations.all {
+    resolutionStrategy.force(
+        "androidx.test:runner:1.6.2",
+        "androidx.test:rules:1.6.1",
+        "androidx.test:core:1.6.1",
+    )
+}
+
 dependencies {
     // The Go core, bound by tool/build_core_android.sh (not committed).
     implementation(files("libs/ogramcore.aar"))
