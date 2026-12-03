@@ -83,6 +83,13 @@ void main() {
     expect(player.created, isEmpty);
   });
 
+  testWidgets('a video the phone cannot play says so', (tester) async {
+    player.failCreate = true;
+    await open(tester, [v1]);
+    expect(find.text('This video cannot be played.'), findsOneWidget);
+    expect(find.byTooltip('Play'), findsNothing);
+  });
+
   testWidgets('a tap hides the video controls with the rest', (tester) async {
     await open(tester, [v1]);
     await tester.tap(find.byKey(const ValueKey('page:phone:v1')));

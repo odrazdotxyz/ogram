@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -14,6 +15,9 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   final Map<int, Duration> _position = {};
   final Map<int, StreamController<VideoEvent>> _events = {};
   int _next = 0;
+
+  /// When set, every video fails to open (a format the phone cannot play).
+  bool failCreate = false;
 
   /// Players created and not yet disposed.
   int get alive => created.length - disposed.length;
@@ -31,6 +35,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
 
   @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
+    if (failCreate) throw PlatformException(code: 'VideoError');
     final id = _next++;
     created.add(options.dataSource.uri ?? '');
     final events = StreamController<VideoEvent>.broadcast();
