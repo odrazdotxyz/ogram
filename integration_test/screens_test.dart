@@ -1,6 +1,7 @@
 // A walk through the screens with screenshots (tool/e2e_android.sh screens):
 // the first start, Settings, Add a connection, the folder picker, Photos in
-// the three themes, Library and Archive, against the throwaway Nextcloud.
+// the three themes, Library and Archive, the viewer (a picture, its Info in
+// the three themes, a video), against the throwaway Nextcloud.
 // Each screenshot, at 1:1 (390 x 844 on the test phone), is printed as base64
 // lines "OGRAMSHOT <name> <part>/<parts> <data>" that the script reassembles:
 // flutter test uninstalls the app, so files on the phone would be lost.
@@ -30,6 +31,8 @@ void main() {
       markTestSkipped('NEXTCLOUD_URL is not set');
       return;
     }
+    // The viewer's tiles are found by their labels.
+    final semantics = tester.ensureSemantics();
     final s = await Services.real();
     if (await s.core.server() != null) {
       await s.core.removeServer();
@@ -129,6 +132,38 @@ void main() {
       ),
     );
     await shot('07-archive');
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Photos'),
+      ),
+    );
+    await pumpUntil(
+      tester,
+      find.bySemanticsLabel(RegExp('ogram-e2e-portrait.jpg')),
+    );
+    await tester.tap(find.bySemanticsLabel(RegExp('ogram-e2e-portrait.jpg')));
+    await pumpUntil(tester, find.byTooltip('Info'));
+    await shot('08-viewer-picture');
+    for (final a in [Appearance.light, Appearance.dark, Appearance.oled]) {
+      await s.appearance.set(a);
+      await tester.tap(find.byTooltip('Info'));
+      await pumpUntil(tester, find.byKey(const ValueKey('info:Taken')));
+      await shot('09-viewer-info-${a.name}');
+      await tester.tapAt(const Offset(200, 60));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await s.appearance.set(Appearance.dark);
+    await tester.tap(find.byTooltip('Close'));
+    await pumpUntil(tester, find.byType(NavigationBar));
+    await tester.tap(find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4')));
+    await pumpUntil(tester, find.byTooltip('Play'));
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump(const Duration(seconds: 1));
+    await shot('10-viewer-video');
+    await tester.tap(find.byTooltip('Close'));
     await s.core.removeServer();
+    semantics.dispose();
   });
 }
