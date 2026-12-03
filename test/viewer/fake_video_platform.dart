@@ -1,0 +1,96 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+/// A video player for tests: every video is 65 s long, 1920 × 1080, and
+/// what the app asks of it is recorded.
+class FakeVideoPlatform extends VideoPlayerPlatform {
+  final List<String> created = [];
+  final List<int> disposed = [];
+  final List<int> played = [];
+  final List<int> paused = [];
+  final Map<int, Duration> _position = {};
+  final Map<int, StreamController<VideoEvent>> _events = {};
+  int _next = 0;
+
+  /// Players created and not yet disposed.
+  int get alive => created.length - disposed.length;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> create(DataSource dataSource) => createWithOptions(
+    VideoCreationOptions(
+      dataSource: dataSource,
+      viewType: VideoViewType.textureView,
+    ),
+  );
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    final id = _next++;
+    created.add(options.dataSource.uri ?? '');
+    final events = StreamController<VideoEvent>.broadcast();
+    _events[id] = events;
+    // Told once the controller listens, as a real player does.
+    events.onListen = () => events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        duration: const Duration(seconds: 65),
+        size: const Size(1920, 1080),
+      ),
+    );
+    return id;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId]!.stream;
+
+  @override
+  Future<void> dispose(int playerId) async {
+    disposed.add(playerId);
+    await _events.remove(playerId)?.close();
+  }
+
+  @override
+  Future<void> play(int playerId) async => played.add(playerId);
+
+  @override
+  Future<void> pause(int playerId) async => paused.add(playerId);
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async =>
+      _position[playerId] = position;
+
+  @override
+  Future<Duration> getPosition(int playerId) async =>
+      _position[playerId] ?? Duration.zero;
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const SizedBox.expand();
+}
+
+/// Lets the player's own async work finish: a controller's dispose reaches
+/// the platform on the real event loop, not on the test's fake clock.
+Future<void> settlePlayers(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 20)),
+  );
+  await tester.pumpAndSettle();
+}

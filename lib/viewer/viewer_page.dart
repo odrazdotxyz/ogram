@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../core/core.dart';
 import '../photos/photo_tile.dart';
-import '../services.dart';
 import 'picture_view.dart';
+import 'video_view.dart';
 
 const serverOnlyNote =
     'Opening pictures on your server comes in a later version.';
@@ -66,10 +66,10 @@ class _ViewerPageState extends State<ViewerPage> {
     super.dispose();
   }
 
-  Widget _page(TimelineEntry e) {
+  Widget _page(TimelineEntry e, int i) {
     final a = e.phone!;
     final Widget body = a.kind == Kind.video
-        ? _Poster(entry: e)
+        ? VideoView(entry: e, active: i == _index, showControls: _chrome)
         : PictureView(
             entry: e,
             onZoomChanged: (z) => setState(() => _zoomed = z),
@@ -103,7 +103,7 @@ class _ViewerPageState extends State<ViewerPage> {
               _index = i;
               _zoomed = false;
             }),
-            itemBuilder: (context, i) => _page(widget.entries[i]),
+            itemBuilder: (context, i) => _page(widget.entries[i], i),
           ),
           if (_chrome)
             Positioned(
@@ -146,25 +146,4 @@ class _TopLine extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// A video's still, until it can play.
-class _Poster extends StatelessWidget {
-  const _Poster({required this.entry});
-
-  final TimelineEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final thumb = Services.of(context).thumbnails.peek(PhotoTile.keyOf(entry));
-    return thumb == null
-        ? const SizedBox.expand()
-        : Center(
-            child: Image.memory(
-              thumb,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-            ),
-          );
-  }
 }
