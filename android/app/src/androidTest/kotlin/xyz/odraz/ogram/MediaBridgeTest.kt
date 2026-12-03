@@ -16,6 +16,7 @@ import java.nio.ByteBuffer
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -23,6 +24,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+object NoMessenger : BinaryMessenger {
+    override fun send(channel: String, message: ByteBuffer?) {}
+    override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {}
+    override fun setMessageHandler(channel: String, handler: BinaryMessenger.BinaryMessageHandler?) {}
+}
+
+fun names(json: String): List<String> {
+    val a = JSONArray(json)
+    return (0 until a.length()).map { a.getJSONObject(it).getString("name") }
+}
+
+/** With access to the photos (run on its own: tool/android_tests.sh). */
 @RunWith(AndroidJUnit4::class)
 class MediaBridgeTest {
     @get:Rule
@@ -32,15 +45,10 @@ class MediaBridgeTest {
         GrantPermissionRule.grant(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    private object NoMessenger : BinaryMessenger {
-        override fun send(channel: String, message: ByteBuffer?) {}
-        override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {}
-        override fun setMessageHandler(channel: String, handler: BinaryMessenger.BinaryMessageHandler?) {}
-    }
-
     private lateinit var context: Context
     private lateinit var bridge: MediaBridge
     private var inserted: android.net.Uri? = null
+    private lateinit var theirs: ShellPicture
 
     @Before
     fun setUp() {
@@ -60,16 +68,18 @@ class MediaBridgeTest {
         // As a camera app does: done writing, MediaStore records the size.
         context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         inserted = uri
+        theirs = ShellPicture(context)
     }
 
     @After
     fun tearDown() {
         inserted?.let { context.contentResolver.delete(it, null, null) }
+        theirs.remove()
         bridge.close()
     }
 
     @Test
-    fun listsThumbnailsAndExports() {
+    fun listsThumbnailsExportsAndReleases() {
         assertEquals("granted", bridge.access())
         val id = inserted!!.lastPathSegment!!
         val all = JSONArray(bridge.assets())
@@ -83,6 +93,58 @@ class MediaBridgeTest {
         assertNotNull("thumbnail", bridge.thumbnail(id, 256))
         val path = bridge.export(id)!!
         assertEquals(mine.getLong("size"), File(path).length())
-        File(path).delete()
+        bridge.release(id)
+        assertFalse("the export stayed", File(path).exists())
+    }
+
+    @Test
+    fun seesAPictureItDoesNotOwn() {
+        assertTrue("${theirs.name} missing", names(bridge.assets()).contains(theirs.name))
+    }
+}
+
+/** Without any access (run on its own, after a fresh install). */
+@RunWith(AndroidJUnit4::class)
+class MediaDeniedTest {
+    @Test
+    fun deniedSeesNothingOfOthers() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val bridge = MediaBridge(context, NoMessenger)
+        val theirs = ShellPicture(context)
+        try {
+            assertEquals("denied", bridge.access())
+            assertFalse(names(bridge.assets()).contains(theirs.name))
+        } finally {
+            theirs.remove()
+            bridge.close()
+        }
+    }
+}
+
+/** With access to the selected photos only (Android 14+; run on its own). */
+@RunWith(AndroidJUnit4::class)
+class MediaLimitedTest {
+    @get:Rule
+    val permissions: GrantPermissionRule = if (Build.VERSION.SDK_INT >= 34) {
+        GrantPermissionRule.grant(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    } else {
+        GrantPermissionRule.grant()
+    }
+
+    @Test
+    fun limitedIsLimitedAndQueriesWork() {
+        if (Build.VERSION.SDK_INT < 34) return
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val bridge = MediaBridge(context, NoMessenger)
+        val theirs = ShellPicture(context)
+        try {
+            assertEquals("limited", bridge.access())
+            // Nothing was selected: the picture is not shown, and nothing throws.
+            assertFalse(names(bridge.assets()).contains(theirs.name))
+            JSONArray(bridge.folders())
+        } finally {
+            theirs.remove()
+            bridge.close()
+        }
     }
 }

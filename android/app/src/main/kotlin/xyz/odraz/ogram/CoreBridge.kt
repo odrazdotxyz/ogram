@@ -27,6 +27,10 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
     )
     private val channel = MethodChannel(messenger, "xyz.odraz.ogram/core")
     private val workers: ExecutorService = Executors.newCachedThreadPool()
+
+    // Thumbnails come in floods while the grid scrolls: a few threads, so the
+    // other calls are not starved and no thread is parked per tile.
+    private val thumbnails: ExecutorService = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -36,6 +40,7 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
     fun close() {
         channel.setMethodCallHandler(null)
         workers.shutdown()
+        thumbnails.shutdown()
         try {
             core.close()
         } catch (_: Exception) {
@@ -43,13 +48,14 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        workers.execute {
+        val pool = if (call.method == "thumbnail" || call.method == "archiveThumbnail") thumbnails else workers
+        pool.execute {
             try {
                 val value = dispatch(call)
                 main.post { result.success(value) }
             } catch (e: NotImplementedError) {
                 main.post { result.notImplemented() }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 val (code, message) = codeOf(e)
                 main.post { result.error(code, message, null) }
             }
@@ -86,7 +92,7 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
 
     companion object {
         /** The code and message of a core error; anything else is "other". */
-        fun codeOf(e: Exception): Pair<String, String> {
+        fun codeOf(e: Throwable): Pair<String, String> {
             val msg = e.message ?: ""
             return try {
                 val j = JSONObject(msg)
