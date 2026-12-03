@@ -98,6 +98,40 @@ void main() {
       findsOneWidget,
     );
 
+    // The viewer: a portrait photo opens upright, its Info says so; a video
+    // plays from the phone.
+    await tester.tap(
+      find.bySemanticsLabel(RegExp('ogram-e2e-portrait.jpg, On this phone')),
+    );
+    await pumpUntil(tester, find.text('On this phone'));
+    await tester.tap(find.byTooltip('Info'));
+    await pumpUntil(tester, find.byKey(const ValueKey('info:Dimensions')));
+    final dims = tester
+        .widget<SelectableText>(
+          find.descendant(
+            of: find.byKey(const ValueKey('info:Dimensions')),
+            matching: find.byType(SelectableText),
+          ),
+        )
+        .data!;
+    expect(dims, '480 × 640');
+    await tester.tapAt(const Offset(200, 60)); // closes the sheet
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Close'));
+    await pumpUntil(tester, find.byType(NavigationBar));
+    await tester.tap(
+      find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4, On this phone')),
+    );
+    await pumpUntil(tester, find.byTooltip('Play'));
+    await tester.tap(find.byTooltip('Play'));
+    await pumpUntil(
+      tester,
+      find.textContaining(RegExp(r'^0:0[1-9] / 0:03$')),
+      timeout: const Duration(seconds: 5),
+    );
+    await tester.tap(find.byTooltip('Close'));
+    await pumpUntil(tester, find.byType(NavigationBar));
+
     // Library: both sections.
     await tester.tap(
       find.descendant(

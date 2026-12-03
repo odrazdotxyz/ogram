@@ -4,7 +4,8 @@
 #   tool/build_core_android.sh && tool/emulator.sh start && tool/e2e_android.sh
 #   tool/e2e_android.sh screens   # a walk through the screens, screenshots into
 #                                 # SCREENSHOTS_DIR (default build/screenshots)
-# It puts one picture on the server only, two on the emulator's camera folder,
+# It puts one picture on the server only, two on the emulator's camera folder
+# with a portrait photo (stored landscape, EXIF orientation 6) and a 3 s video,
 # grants the photo permission, runs integration_test/ and cleans up.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,7 +31,8 @@ cleanup() {
   for d in Photos .odraz; do
     curl -s -o /dev/null -u "$user:$ODRAZ_TEST_NEXTCLOUD_PASSWORD" -X DELETE "$dav/$d" || true
   done
-  adb -s $dev shell rm -f /sdcard/DCIM/Camera/ogram-e2e-phone-1.jpg /sdcard/DCIM/Camera/ogram-e2e-phone-2.jpg || true
+  adb -s $dev shell rm -f /sdcard/DCIM/Camera/ogram-e2e-phone-1.jpg /sdcard/DCIM/Camera/ogram-e2e-phone-2.jpg \
+    /sdcard/DCIM/Camera/ogram-e2e-portrait.jpg /sdcard/DCIM/Camera/ogram-e2e-clip.mp4 || true
   adb -s $dev shell content call --method scan_volume --uri content://media --arg external_primary >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -39,6 +41,17 @@ trap cleanup EXIT
 for n in phone-1:tomato phone-2:steelblue server:seagreen; do
   magick -size 640x480 "xc:${n#*:}" -gravity center -pointsize 48 -annotate 0 "${n%%:*}" "$work/ogram-e2e-${n%%:*}.jpg"
 done
+# 640 x 480 pixels as stored, shown 480 x 640: EXIF orientation 6 (right-top).
+# (magick writes no EXIF for a new picture, so Pillow sets the tag.)
+magick -size 640x480 xc:goldenrod -gravity center -pointsize 48 -annotate 0 portrait "$work/portrait.png"
+python3 -I -c 'import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+exif = Image.Exif()
+exif[0x0112] = 6
+im.save(sys.argv[2], exif=exif)' "$work/portrait.png" "$work/ogram-e2e-portrait.jpg"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=25 -t 3 -pix_fmt yuv420p \
+  -c:v libx264 "$work/ogram-e2e-clip.mp4"
 
 # The server, fresh: no manifest (so the app asks for the Photos folder), and
 # /Photos/ogram holding one picture the phone does not have.
@@ -54,7 +67,8 @@ adb -s $dev reverse "tcp:$port" "tcp:$port" >/dev/null
 
 # The phone: two pictures in the camera folder, and the permission to see them.
 adb -s $dev shell mkdir -p /sdcard/DCIM/Camera
-adb -s $dev push "$work/ogram-e2e-phone-1.jpg" "$work/ogram-e2e-phone-2.jpg" /sdcard/DCIM/Camera/ >/dev/null
+adb -s $dev push "$work/ogram-e2e-phone-1.jpg" "$work/ogram-e2e-phone-2.jpg" \
+  "$work/ogram-e2e-portrait.jpg" "$work/ogram-e2e-clip.mp4" /sdcard/DCIM/Camera/ >/dev/null
 adb -s $dev shell content call --method scan_volume --uri content://media --arg external_primary >/dev/null
 cd "$root"
 flutter build apk --debug >/dev/null
