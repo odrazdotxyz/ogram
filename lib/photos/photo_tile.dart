@@ -13,7 +13,8 @@ import '../theme/palette.dart';
 class PhotoTile extends StatefulWidget {
   /// Keyed by its picture: a grid that reorders never hands one picture's
   /// state (and its thumbnail) to another.
-  PhotoTile({required this.entry}) : super(key: ValueKey(keyOf(entry)));
+  PhotoTile({required this.entry, this.onTap})
+    : super(key: ValueKey(keyOf(entry)));
 
   /// The picture's identity, also its thumbnail cache key.
   static String keyOf(TimelineEntry e) {
@@ -23,6 +24,9 @@ class PhotoTile extends StatefulWidget {
   }
 
   final TimelineEntry entry;
+
+  /// Opens the picture.
+  final VoidCallback? onTap;
 
   @override
   State<PhotoTile> createState() => _PhotoTileState();
@@ -82,36 +86,41 @@ class _PhotoTileState extends State<PhotoTile> {
     return Semantics(
       label: '$name, ${badge.label}${e.favorite ? ', Favorite' : ''}',
       image: true,
+      button: widget.onTap != null,
+      onTap: widget.onTap,
       excludeSemantics: true,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          FutureBuilder<Uint8List?>(
-            future: _thumb,
-            initialData: Services.of(context).thumbnails.peek(_key),
-            builder: (context, snap) => snap.data == null
-                ? ColoredBox(
-                    color: p.raised,
-                    child: Icon(Icons.image_outlined, color: p.muted),
-                  )
-                : Image.memory(
-                    snap.data!,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                  ),
-          ),
-          Positioned(
-            right: 4,
-            bottom: 4,
-            child: _Badge(icon: badge.icon, palette: p),
-          ),
-          if (e.favorite)
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FutureBuilder<Uint8List?>(
+              future: _thumb,
+              initialData: Services.of(context).thumbnails.peek(_key),
+              builder: (context, snap) => snap.data == null
+                  ? ColoredBox(
+                      color: p.raised,
+                      child: Icon(Icons.image_outlined, color: p.muted),
+                    )
+                  : Image.memory(
+                      snap.data!,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
+            ),
             Positioned(
               right: 4,
-              top: 4,
-              child: _Badge(icon: Icons.star, palette: p),
+              bottom: 4,
+              child: _Badge(icon: badge.icon, palette: p),
             ),
-        ],
+            if (e.favorite)
+              Positioned(
+                right: 4,
+                top: 4,
+                child: _Badge(icon: Icons.star, palette: p),
+              ),
+          ],
+        ),
       ),
     );
   }

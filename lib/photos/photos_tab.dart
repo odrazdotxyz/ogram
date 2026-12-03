@@ -7,6 +7,7 @@ import '../shell/top_bar.dart';
 import '../theme/palette.dart';
 import 'filter_sheet.dart';
 import 'photo_tile.dart';
+import '../viewer/viewer_page.dart';
 import 'timeline_model.dart';
 
 /// The Photos tab: one timeline, newest first, grouped by day, 3 columns. It
@@ -148,7 +149,13 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
                               child: AspectRatio(
                                 aspectRatio: 1,
                                 child: k < r.entries.length
-                                    ? PhotoTile(entry: r.entries[k])
+                                    ? PhotoTile(
+                                        entry: r.entries[k],
+                                        onTap: () => openViewer(context, [
+                                          for (final s in m.sections)
+                                            ...s.entries,
+                                        ], r.entries[k]),
+                                      )
                                     : const SizedBox.shrink(),
                               ),
                             ),
