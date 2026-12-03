@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import '../core/models.dart';
 import 'phone_library.dart';
 
-/// A phone library for tests.
+/// A phone library for tests. [grantOnRequest]: what the system dialog
+/// answers ([PhoneAccess.blocked]: the system no longer asks).
 class FakePhoneLibrary implements PhoneLibrary {
   FakePhoneLibrary({
     PhoneAccess access = PhoneAccess.granted,
@@ -16,7 +17,15 @@ class FakePhoneLibrary implements PhoneLibrary {
   List<Asset> assetList;
   PhoneAccess? grantOnRequest;
   int requests = 0;
+  int settingsOpened = 0;
+  final List<String> released = [];
   Uint8List? thumbnailBytes;
+
+  /// Thumbnails by asset id; [thumbnailBytes] for the others.
+  Map<String, Uint8List> thumbnails = {};
+
+  bool get _allowed =>
+      accessValue == PhoneAccess.granted || accessValue == PhoneAccess.limited;
 
   @override
   Future<PhoneAccess> access() async => accessValue;
@@ -24,17 +33,20 @@ class FakePhoneLibrary implements PhoneLibrary {
   @override
   Future<PhoneAccess> request() async {
     requests++;
+    if (grantOnRequest == PhoneAccess.blocked) return PhoneAccess.blocked;
     if (grantOnRequest != null) accessValue = grantOnRequest!;
     return accessValue;
   }
 
   @override
-  Future<List<Asset>> assets() async =>
-      accessValue == PhoneAccess.denied ? const [] : assetList;
+  Future<void> openSettings() async => settingsOpened++;
+
+  @override
+  Future<List<Asset>> assets() async => _allowed ? assetList : const [];
 
   @override
   Future<List<PhoneFolder>> folders() async {
-    if (accessValue == PhoneAccess.denied) return const [];
+    if (!_allowed) return const [];
     final counts = <String, int>{};
     for (final a in assetList) {
       counts[a.folder] = (counts[a.folder] ?? 0) + 1;
@@ -45,13 +57,13 @@ class FakePhoneLibrary implements PhoneLibrary {
     ]);
   }
 
-  /// Thumbnails by asset id; [thumbnailBytes] for the others.
-  Map<String, Uint8List> thumbnails = {};
-
   @override
   Future<Uint8List?> thumbnail(String id, int edge) async =>
       thumbnails[id] ?? thumbnailBytes;
 
   @override
   Future<String?> exportPath(String id) async => null;
+
+  @override
+  Future<void> release(String id) async => released.add(id);
 }

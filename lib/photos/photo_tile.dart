@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/core.dart';
 import '../services.dart';
+import 'thumbnail_cache.dart';
 import '../theme/palette.dart';
 
 /// One picture of the grid: its thumbnail, a badge for where it lives (each
@@ -39,6 +40,14 @@ class _PhotoTileState extends State<PhotoTile> {
 
   String get _key => PhotoTile.keyOf(widget.entry);
 
+  ThumbnailCache? _cache;
+
+  @override
+  void dispose() {
+    _cache?.cancel(_key); // scrolled past before its thumbnail started
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -53,6 +62,7 @@ class _PhotoTileState extends State<PhotoTile> {
 
   Future<Uint8List?> _load() {
     final s = Services.of(context);
+    _cache = s.thumbnails;
     final e = widget.entry;
     return s.thumbnails.get(_key, () {
       if (e.phone != null) return s.phone.thumbnail(e.phone!.id, 256);

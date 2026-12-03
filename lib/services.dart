@@ -9,6 +9,7 @@ import 'phone/phone_library.dart';
 import 'photos/thumbnail_cache.dart';
 import 'photos/timeline_model.dart';
 import 'settings/browser.dart';
+import 'settings/nextcloud_poller.dart';
 import 'settings/pending_login.dart';
 import 'theme/appearance.dart';
 
@@ -64,6 +65,9 @@ class Services {
 
   /// Thumbnails in memory.
   final ThumbnailCache thumbnails;
+
+  /// The Nextcloud browser login being polled, if any: one at a time.
+  final ValueNotifier<NextcloudPoller?> nextcloudLogin = ValueNotifier(null);
 
   /// The services of the app around [context].
   static Services of(BuildContext context) =>

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
@@ -97,15 +98,16 @@ class ChannelCore implements Core {
       Folder.listFromJson(await _json('listFolders', {'path': path}));
 
   @override
-  Future<Timeline> timeline(List<Asset> phone, {required String op}) async =>
-      Timeline.fromJson(
-        _map(
-          await _json('timeline', {
-            'op': op,
-            'assets': jsonEncode([for (final a in phone) a.toJson()]),
-          }),
-        ),
-      );
+  Future<Timeline> timeline(List<Asset> phone, {required String op}) async {
+    // A big library is megabytes of JSON each way: off the UI isolate.
+    final assets = await Isolate.run(
+      () => jsonEncode([for (final a in phone) a.toJson()]),
+    );
+    final raw = await _call<String>('timeline', {'op': op, 'assets': assets});
+    return Isolate.run(
+      () => Timeline.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>()),
+    );
+  }
 
   @override
   Future<Uint8List> thumbnail(String path, String etag, int edge) =>
