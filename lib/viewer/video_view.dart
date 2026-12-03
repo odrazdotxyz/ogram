@@ -35,6 +35,9 @@ class _VideoViewState extends State<VideoView> {
   VideoPlayerController? _player;
   bool _failed = false;
 
+  /// Play was pressed before the video was ready: it plays once it is.
+  bool _playWhenReady = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -81,11 +84,21 @@ class _VideoViewState extends State<VideoView> {
   void _drop() {
     final p = _player;
     _player = null;
+    _playWhenReady = false;
     p?.removeListener(_changed);
     p?.dispose();
   }
 
   void _changed() {
+    final p = _player;
+    if (_playWhenReady && p != null && p.value.isInitialized) {
+      _playWhenReady = false;
+      // After the controller has finished its own start (which applies the
+      // playing state): playing now would start the player twice.
+      Future.microtask(() {
+        if (_player == p) p.play();
+      });
+    }
     if (mounted) setState(() {});
   }
 
@@ -97,7 +110,11 @@ class _VideoViewState extends State<VideoView> {
 
   void _playPause() {
     final p = _player;
-    if (p == null || !p.value.isInitialized) return;
+    if (p == null) return;
+    if (!p.value.isInitialized) {
+      setState(() => _playWhenReady = !_playWhenReady);
+      return;
+    }
     if (p.value.isPlaying) {
       p.pause();
     } else {
@@ -129,6 +146,7 @@ class _VideoViewState extends State<VideoView> {
         ? p.value.duration
         : (_details?.duration ?? Duration.zero);
     final position = ready ? p.value.position : Duration.zero;
+    final playing = (ready && p.value.isPlaying) || _playWhenReady;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -165,14 +183,14 @@ class _VideoViewState extends State<VideoView> {
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: ready && p.value.isPlaying ? 'Pause' : 'Play',
+                      tooltip: playing ? 'Pause' : 'Play',
                       icon: Icon(
-                        ready && p.value.isPlaying
-                            ? Icons.pause
-                            : Icons.play_arrow,
+                        playing ? Icons.pause : Icons.play_arrow,
                         color: Colors.white,
                       ),
-                      onPressed: ready ? _playPause : null,
+                      // Never disabled: a tap on a disabled button would fall
+                      // through and hide the controls.
+                      onPressed: _playPause,
                     ),
                     Expanded(
                       child: Semantics(
