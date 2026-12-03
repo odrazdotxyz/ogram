@@ -83,6 +83,21 @@ void main() {
     expect(player.created, isEmpty);
   });
 
+  testWidgets('Play pressed while the video loads plays it once ready', (
+    tester,
+  ) async {
+    player.holdLoading = true;
+    await open(tester, [v1]);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('On this phone'), findsOneWidget); // the controls stay
+    expect(player.played, isEmpty);
+    player.finishLoading();
+    await tester.pumpAndSettle();
+    expect(player.played, hasLength(1));
+    expect(find.byTooltip('Pause'), findsOneWidget);
+  });
+
   testWidgets('a video the phone cannot play says so', (tester) async {
     player.failCreate = true;
     await open(tester, [v1]);

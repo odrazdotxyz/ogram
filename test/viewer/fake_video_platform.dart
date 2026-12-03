@@ -19,6 +19,21 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   /// When set, every video fails to open (a format the phone cannot play).
   bool failCreate = false;
 
+  /// When set, a player stays loading until [finishLoading].
+  bool holdLoading = false;
+
+  void finishLoading() {
+    for (final e in _events.values) {
+      e.add(_initialized());
+    }
+  }
+
+  static VideoEvent _initialized() => VideoEvent(
+    eventType: VideoEventType.initialized,
+    duration: const Duration(seconds: 65),
+    size: const Size(1920, 1080),
+  );
+
   /// Players created and not yet disposed.
   int get alive => created.length - disposed.length;
 
@@ -41,13 +56,9 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
     final events = StreamController<VideoEvent>.broadcast();
     _events[id] = events;
     // Told once the controller listens, as a real player does.
-    events.onListen = () => events.add(
-      VideoEvent(
-        eventType: VideoEventType.initialized,
-        duration: const Duration(seconds: 65),
-        size: const Size(1920, 1080),
-      ),
-    );
+    events.onListen = () {
+      if (!holdLoading) events.add(_initialized());
+    };
     return id;
   }
 
