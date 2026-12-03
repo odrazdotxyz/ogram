@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The brand kit's mark (1024 x 1237, unmodified), 60dp high in the middle of
+     the 108dp canvas, inside the 66dp circle no launcher mask cuts. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ogram_mark"
+    android:insetBottom="24dp"
+    android:insetLeft="29dp"
+    android:insetRight="29dp"
+    android:insetTop="24dp" />

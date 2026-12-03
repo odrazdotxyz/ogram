@@ -31,4 +31,5 @@ or `tool/e2e_android.sh screens` (a walk through the screens with screenshots), 
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE). The logos and brand assets (from the Odraz brand kit) are CC BY-ND 4.0 and are
-not covered by it.
+not covered by it: `assets/brand/` (with their licence) and the two marks of the launcher icon,
+`android/app/src/main/res/drawable-nodpi/ogram_mark.png` and `ogram_mark_mono.png`, copied unmodified.

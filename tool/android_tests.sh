@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/tool/env.sh"
 cd "$root/android"
 export ANDROID_SERIAL=${ANDROID_SERIAL:-emulator-5580}
-for class in KeystoreSecretsTest MediaDeniedTest MediaLimitedTest MediaBridgeTest; do
+for class in KeystoreSecretsTest MediaDeniedTest MediaLimitedTest MediaBridgeTest LauncherIconTest; do
   echo "== $class"
   ./gradlew -q connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class="xyz.odraz.ogram.$class"
