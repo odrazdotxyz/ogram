@@ -69,8 +69,10 @@ flutter:
         - asset: assets/fonts/Poppins-SemiBold.ttf
           weight: 600
 
+# iOS only: Android's adaptive icon is written by hand in android/app/src/main/res
+# (mipmap-anydpi-v26/ic_launcher.xml), so a rerun must not replace it.
 flutter_launcher_icons:
-  android: true
+  android: false
   ios: true
   image_path: assets/brand/ogram-icon-1024.png
   min_sdk_android: 26
