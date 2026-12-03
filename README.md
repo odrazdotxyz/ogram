@@ -4,8 +4,11 @@ The Odraz photo gallery for iOS and Android: your phone's pictures and the pictu
 or WebDAV server in one timeline, with backup to your server, archiving to your own S3 storage, favorites, folders
 and a trash. Nothing goes through a service of ours.
 
-**Status:** early. The Go core is written and tested: connections and sign-in, the timeline, backup and automatic
-sync, the archive, server operations, the phone trash, and the bridge the app will call. The Flutter app is next.
+**Status:** early. The Go core is written and tested (connections and sign-in, the timeline, backup and automatic
+sync, the archive, server operations, the phone trash, and the bridge). The Android app runs: the Photos timeline of
+the phone and the server together (with badges and the All / Phone / Server filter), the Library, connecting
+OpenCloud, Nextcloud or WebDAV and choosing the Photos folder, and the Light, Dark and OLED themes. Not yet: the
+viewer, selection, delete and the trash, the Archive tab, Settings' Sync, background sync, and iOS builds.
 
 - Design: `specs/2026-12-02-ogram-design.md` in the (private) planning repository.
 - The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
@@ -18,6 +21,12 @@ Flutter 3.41.4, JDK 17, the Android SDK).
 **Building the app** (Android): `tool/build_core_android.sh` binds the core into `android/app/libs/ogramcore.aar`
 (not committed), then `flutter build apk --debug` (with `. tool/env.sh` first if Flutter is not on your PATH). CI
 builds the same debug APK on every pull request (artifact `ogram-debug-apk`).
+
+**Testing the app:** `flutter test` (unit and widget tests, no device). On the emulator, against a throwaway Nextcloud
+(`cd ../archive-companion && eval "$(testenv/seed.sh nextcloud)"` first, and `docker compose -f
+testenv/docker-compose.yml down -v` after): `tool/emulator.sh start`, then `tool/e2e_android.sh` (the end-to-end test)
+or `tool/e2e_android.sh screens` (a walk through the screens with screenshots), and the Kotlin tests with
+`cd android && ANDROID_SERIAL=emulator-5580 ./gradlew connectedDebugAndroidTest`. `tool/emulator.sh stop` ends it.
 
 ## Licence
 

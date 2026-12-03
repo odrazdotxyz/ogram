@@ -57,7 +57,7 @@ jobs:
         with: {flutter-version: '3.41.4', channel: stable, cache: true}
       - run: flutter pub get
       - name: dart format
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test integration_test
       - run: flutter analyze
       - run: flutter test
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
