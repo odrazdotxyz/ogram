@@ -6,6 +6,8 @@ tool dependency of this module, so its version is the one in `go.mod`.
 
 ## Android (Linux, macOS or Windows)
 
+For the app, `tool/build_core_android.sh` (at the repository root) does this, into `android/app/libs/`.
+
 Needs a JDK (17), the Android SDK and NDK.
 
 ```sh
