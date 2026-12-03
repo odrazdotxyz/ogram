@@ -107,4 +107,44 @@ void main() {
     fake.accessValue = PhoneAccess.denied;
     expect(await fake.assets(), isEmpty);
   });
+
+  test('details parse, and null for a gone picture', () async {
+    Object? reply =
+        '{"uri":"content://media/external/images/media/7","mime":"image/jpeg",'
+        '"width":4032,"height":3024,"folderPath":"DCIM/Camera"}';
+    answer((c) => reply);
+    final lib = ChannelPhoneLibrary();
+    final d = (await lib.details('7'))!;
+    expect(d.uri, 'content://media/external/images/media/7');
+    expect(d.mime, 'image/jpeg');
+    expect(d.width, 4032);
+    expect(d.height, 3024);
+    expect(d.folderPath, 'DCIM/Camera');
+    expect(d.duration, isNull);
+    reply =
+        '{"uri":"content://media/external/video/media/9","mime":"video/mp4",'
+        '"width":1920,"height":1080,"folderPath":"DCIM/Camera","durationMs":65000}';
+    expect((await lib.details('9'))!.duration, const Duration(seconds: 65));
+    reply = null;
+    expect(await lib.details('8'), isNull);
+    expect(calls.last.arguments, {'id': '8'});
+  });
+
+  test('original and share pass the id', () async {
+    answer(
+      (c) => switch (c.method) {
+        'original' => Uint8List.fromList([1, 2, 3]),
+        'share' => true,
+        _ => null,
+      },
+    );
+    final lib = ChannelPhoneLibrary();
+    expect(await lib.original('7'), [1, 2, 3]);
+    expect(await lib.share('7'), isTrue);
+    expect(calls.map((c) => c.method), ['original', 'share']);
+    expect(calls.map((c) => c.arguments), [
+      {'id': '7'},
+      {'id': '7'},
+    ]);
+  });
 }

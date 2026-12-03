@@ -71,4 +71,21 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   @override
   Future<void> release(String id) =>
       _channel.invokeMethod<void>('release', {'id': id});
+
+  @override
+  Future<PhoneDetails?> details(String id) async {
+    final raw = await _channel.invokeMethod<String>('details', {'id': id});
+    if (raw == null) return null;
+    return PhoneDetails.fromJson(
+      (jsonDecode(raw) as Map).cast<String, dynamic>(),
+    );
+  }
+
+  @override
+  Future<Uint8List?> original(String id) =>
+      _channel.invokeMethod<Uint8List>('original', {'id': id});
+
+  @override
+  Future<bool> share(String id) async =>
+      await _channel.invokeMethod<bool>('share', {'id': id}) ?? false;
 }

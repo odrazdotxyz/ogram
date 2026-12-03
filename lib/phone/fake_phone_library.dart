@@ -24,6 +24,14 @@ class FakePhoneLibrary implements PhoneLibrary {
   /// Thumbnails by asset id; [thumbnailBytes] for the others.
   Map<String, Uint8List> thumbnails = {};
 
+  /// What [details], [original] and [share] answer, by asset id.
+  Map<String, PhoneDetails> detailsById = {};
+  Map<String, Uint8List> originals = {};
+  bool shareWorks = true;
+
+  /// The ids passed to [share], in order.
+  final List<String> shared = [];
+
   bool get _allowed =>
       accessValue == PhoneAccess.granted || accessValue == PhoneAccess.limited;
 
@@ -66,4 +74,16 @@ class FakePhoneLibrary implements PhoneLibrary {
 
   @override
   Future<void> release(String id) async => released.add(id);
+
+  @override
+  Future<PhoneDetails?> details(String id) async => detailsById[id];
+
+  @override
+  Future<Uint8List?> original(String id) async => originals[id];
+
+  @override
+  Future<bool> share(String id) async {
+    shared.add(id);
+    return shareWorks && detailsById.containsKey(id);
+  }
 }
