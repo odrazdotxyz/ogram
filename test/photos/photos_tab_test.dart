@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/fake_core.dart';
@@ -29,6 +33,7 @@ Services services({
 }
 
 void main() {
+  tileReuse();
   testWidgets('badges have their own shape and label', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpApp(
@@ -155,4 +160,58 @@ void main() {
       handle.dispose();
     });
   }
+}
+
+Future<Uint8List> pngBytes(Color c) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(
+    recorder,
+  ).drawRect(const Rect.fromLTWH(0, 0, 4, 4), Paint()..color = c);
+  final img = await recorder.endRecording().toImage(4, 4);
+  final data = await img.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
+
+void tileReuse() {
+  testWidgets('a tile never shows another picture while its own loads', (
+    tester,
+  ) async {
+    final red = (await tester.runAsync(
+      () => pngBytes(const Color(0xFFFF0000)),
+    ))!;
+    final core = FakeCore()
+      ..timelineResult = Timeline(entries: [phoneOnly('a', t)], partial: false);
+    final phone = FakePhoneLibrary()..thumbnails = {'a': red};
+    final s = Services.fake(core: core, phone: phone);
+    await pumpApp(tester, services: s);
+    expect(
+      find.descendant(of: find.byType(PhotoTile), matching: find.byType(Image)),
+      findsOneWidget,
+      reason: 'a\'s thumbnail is shown',
+    );
+    // A newer server picture arrives: it takes the first place, and its
+    // thumbnail is slow.
+    final gate = Completer<void>();
+    core.thumbnailDelay = gate.future;
+    core.timelineResult = Timeline(
+      entries: [
+        serverOnly('/new.jpg', t.add(const Duration(minutes: 5))),
+        phoneOnly('a', t),
+      ],
+      partial: false,
+    );
+    await s.timeline.refresh();
+    await tester.pump();
+    final first = find.byType(PhotoTile).first;
+    expect(tester.widget<PhotoTile>(first).entry.server?.path, '/new.jpg');
+    final img = find.descendant(of: first, matching: find.byType(Image));
+    expect(
+      img,
+      findsNothing,
+      reason:
+          'the server picture\'s tile shows a.jpg while its own thumbnail loads',
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
 }

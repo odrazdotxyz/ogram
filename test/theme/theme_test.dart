@@ -83,15 +83,15 @@ void main() {
   test('the lockup follows the theme', () {
     expect(
       lockupAsset(Palette.light),
-      'assets/brand/ogram-lockup-dark-text.svg',
+      'assets/brand/ogram-lockup-dark-text-600w.png',
     );
     expect(
       lockupAsset(Palette.dark),
-      'assets/brand/ogram-lockup-light-text.svg',
+      'assets/brand/ogram-lockup-light-text-600w.png',
     );
     expect(
       lockupAsset(Palette.oled),
-      'assets/brand/ogram-lockup-light-text.svg',
+      'assets/brand/ogram-lockup-light-text-600w.png',
     );
   });
 

@@ -10,7 +10,16 @@ import '../theme/palette.dart';
 /// with its own shape and label, colour is never the only signal) and a star
 /// when it is a favorite.
 class PhotoTile extends StatefulWidget {
-  const PhotoTile({super.key, required this.entry});
+  /// Keyed by its picture: a grid that reorders never hands one picture's
+  /// state (and its thumbnail) to another.
+  PhotoTile({required this.entry}) : super(key: ValueKey(keyOf(entry)));
+
+  /// The picture's identity, also its thumbnail cache key.
+  static String keyOf(TimelineEntry e) {
+    if (e.phone != null) return 'phone:${e.phone!.id}';
+    if (e.server != null) return 'server:${e.server!.path}:${e.server!.etag}';
+    return 'archive:${e.archive!.id}';
+  }
 
   final TimelineEntry entry;
 
@@ -28,12 +37,7 @@ class PhotoTile extends StatefulWidget {
 class _PhotoTileState extends State<PhotoTile> {
   Future<Uint8List?>? _thumb;
 
-  String get _key {
-    final e = widget.entry;
-    if (e.phone != null) return 'phone:${e.phone!.id}';
-    if (e.server != null) return 'server:${e.server!.path}:${e.server!.etag}';
-    return 'archive:${e.archive!.id}';
-  }
+  String get _key => PhotoTile.keyOf(widget.entry);
 
   @override
   void didChangeDependencies() {

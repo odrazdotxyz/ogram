@@ -111,9 +111,15 @@ class FakeCore implements Core {
     }
   }
 
+  /// When set, a server thumbnail waits for it (a slow server preview).
+  Future<void>? thumbnailDelay;
+
   @override
-  Future<Uint8List> thumbnail(String path, String etag, int edge) =>
-      _do('thumbnail:$path', () => thumbnailBytes);
+  Future<Uint8List> thumbnail(String path, String etag, int edge) async {
+    final bytes = await _do('thumbnail:$path', () => thumbnailBytes);
+    if (thumbnailDelay != null) await thumbnailDelay;
+    return bytes;
+  }
 
   @override
   Future<Uint8List> archiveThumbnail(String id) =>

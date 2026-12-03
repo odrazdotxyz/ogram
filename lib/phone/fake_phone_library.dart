@@ -45,8 +45,12 @@ class FakePhoneLibrary implements PhoneLibrary {
     ]);
   }
 
+  /// Thumbnails by asset id; [thumbnailBytes] for the others.
+  Map<String, Uint8List> thumbnails = {};
+
   @override
-  Future<Uint8List?> thumbnail(String id, int edge) async => thumbnailBytes;
+  Future<Uint8List?> thumbnail(String id, int edge) async =>
+      thumbnails[id] ?? thumbnailBytes;
 
   @override
   Future<String?> exportPath(String id) async => null;
