@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../settings/settings_page.dart';
 import '../theme/ogram_theme.dart';
@@ -25,10 +24,11 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
       title: Semantics(
         label: 'ogram',
         image: true,
-        child: SvgPicture.asset(
+        child: Image.asset(
           lockupAsset(p),
           height: 28,
           excludeFromSemantics: true,
+          filterQuality: FilterQuality.medium,
         ),
       ),
       actions: [

@@ -5,8 +5,8 @@ import 'palette.dart';
 
 /// The lockup for the theme: dark text on Light, light text on Dark and OLED.
 String lockupAsset(Palette p) => p.brightness == Brightness.light
-    ? 'assets/brand/ogram-lockup-dark-text.svg'
-    : 'assets/brand/ogram-lockup-light-text.svg';
+    ? 'assets/brand/ogram-lockup-dark-text-600w.png'
+    : 'assets/brand/ogram-lockup-light-text-600w.png';
 
 /// The palette for an appearance: System follows the platform (Dark when it is
 /// dark; OLED only when chosen).

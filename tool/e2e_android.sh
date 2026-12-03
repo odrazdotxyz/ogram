@@ -2,6 +2,8 @@
 # End to end on the emulator against a throwaway Nextcloud:
 #   cd ../archive-companion && eval "$(testenv/seed.sh nextcloud)" && cd -
 #   tool/build_core_android.sh && tool/emulator.sh start && tool/e2e_android.sh
+#   tool/e2e_android.sh screens   # a walk through the screens, screenshots into
+#                                 # SCREENSHOTS_DIR (default build/screenshots)
 # It puts one picture on the server only, two on the emulator's camera folder,
 # grants the photo permission, runs integration_test/ and cleans up.
 set -eu
@@ -59,17 +61,33 @@ adb -s $dev wait-for-device
 # service answers ("Failed to start Dart Development Service"): that start, and
 # only that, is retried once. A failing test is never retried.
 run() {
-  flutter test integration_test -d $dev ${E2E_FLAGS:-} \
+  if [ "${1:-}" = screens ]; then
+    target=integration_test/screens_test.dart
+  else
+    target=integration_test/app_test.dart
+  fi
+  flutter test $target -d $dev ${E2E_FLAGS:-} \
     --dart-define=NEXTCLOUD_URL="$emu_url" \
     --dart-define=NEXTCLOUD_USER="$user" \
     --dart-define=NEXTCLOUD_PASSWORD="$ODRAZ_TEST_NEXTCLOUD_PASSWORD" 2>&1 | tee "$work/run.log"
   ! grep -q 'Some tests failed\|No tests ran\|Failed to load' "$work/run.log"
 }
-if ! run; then
+mode=${1:-test}
+if ! run "$mode"; then
   if grep -q 'Failed to start Dart Development Service' "$work/run.log"; then
     echo "retrying: the debugging service did not start" >&2
-    run
+    run "$mode"
   else
     exit 1
   fi
+fi
+
+if [ "$mode" = screens ]; then
+  out=${SCREENSHOTS_DIR:-$root/build/screenshots}
+  mkdir -p "$out"
+  grep -o 'OGRAMSHOT [^ ]* [0-9]*/[0-9]* [A-Za-z0-9+/=]*' "$work/run.log" |
+    awk '{ split($3, n, "/"); print $2, n[1], $4 }' | sort -k1,1 -k2,2n |
+    awk -v out="$out" '{ f = out "/" $1 ".b64"; printf "%s", $3 >> f }'
+  for f in "$out"/*.b64; do base64 -d "$f" > "${f%.b64}.png" && rm "$f"; done
+  echo "screenshots in $out"
 fi
