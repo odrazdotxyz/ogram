@@ -16,7 +16,9 @@ import 'package:ogram/app.dart';
 import 'package:ogram/services.dart';
 import 'package:ogram/theme/appearance.dart';
 
-import 'app_test.dart' show pumpUntil;
+import 'package:ogram/viewer/viewer_page.dart';
+
+import 'app_test.dart' show pumpUntil, pumpUntilGone;
 
 const url = String.fromEnvironment('NEXTCLOUD_URL');
 const user = String.fromEnvironment('NEXTCLOUD_USER');
@@ -156,7 +158,7 @@ void main() {
     }
     await s.appearance.set(Appearance.dark);
     await tester.tap(find.byTooltip('Close'));
-    await pumpUntil(tester, find.byType(NavigationBar));
+    await pumpUntilGone(tester, find.byType(ViewerPage));
     await tester.tap(find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4')));
     await pumpUntil(tester, find.byTooltip('Play'));
     await tester.tap(find.byTooltip('Play'));
