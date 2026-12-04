@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ogram/app.dart';
 import 'package:ogram/services.dart';
+import 'package:ogram/viewer/viewer_page.dart';
 
 const url = String.fromEnvironment('NEXTCLOUD_URL');
 const user = String.fromEnvironment('NEXTCLOUD_USER');
@@ -26,6 +27,16 @@ Future<void> pumpUntil(
       .whereType<String>()
       .toList();
   throw TestFailure('timed out waiting for $f; the screen shows: $shown');
+}
+
+/// Pumps until [f] finds nothing (a page that is closing has gone).
+Future<void> pumpUntilGone(WidgetTester tester, Finder f) async {
+  final end = DateTime.now().add(const Duration(seconds: 10));
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 200));
+    if (f.evaluate().isEmpty) return;
+  }
+  throw TestFailure('timed out waiting for $f to go');
 }
 
 void main() {
@@ -118,7 +129,7 @@ void main() {
     await tester.tapAt(const Offset(200, 60)); // closes the sheet
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.byTooltip('Close'));
-    await pumpUntil(tester, find.byType(NavigationBar));
+    await pumpUntilGone(tester, find.byType(ViewerPage));
     await tester.tap(
       find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4, On this phone')),
     );
@@ -130,7 +141,7 @@ void main() {
       timeout: const Duration(seconds: 5),
     );
     await tester.tap(find.byTooltip('Close'));
-    await pumpUntil(tester, find.byType(NavigationBar));
+    await pumpUntilGone(tester, find.byType(ViewerPage));
 
     // Library: both sections.
     await tester.tap(
