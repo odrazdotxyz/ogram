@@ -24,9 +24,15 @@ class FakePhoneLibrary implements PhoneLibrary {
   /// Thumbnails by asset id; [thumbnailBytes] for the others.
   Map<String, Uint8List> thumbnails = {};
 
-  /// What [details], [original] and [share] answer, by asset id.
+  /// What [details], [picture] and [share] answer, by asset id.
   Map<String, PhoneDetails> detailsById = {};
-  Map<String, Uint8List> originals = {};
+  Map<String, Uint8List> pictures = {};
+
+  /// Ids whose [details] and [picture] throw (the phone could not be read).
+  final Set<String> failing = {};
+
+  /// The ids passed to [picture], in order.
+  final List<String> pictureCalls = [];
   bool shareWorks = true;
 
   /// The ids passed to [share], in order.
@@ -81,10 +87,17 @@ class FakePhoneLibrary implements PhoneLibrary {
   Future<void> release(String id) async => released.add(id);
 
   @override
-  Future<PhoneDetails?> details(String id) async => detailsById[id];
+  Future<PhoneDetails?> details(String id) async {
+    if (failing.contains(id)) throw StateError('cannot read $id');
+    return detailsById[id];
+  }
 
   @override
-  Future<Uint8List?> original(String id) async => originals[id];
+  Future<Uint8List?> picture(String id) async {
+    pictureCalls.add(id);
+    if (failing.contains(id)) throw StateError('cannot read $id');
+    return pictures[id];
+  }
 
   @override
   Future<bool> share(String id) async {

@@ -82,8 +82,8 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   }
 
   @override
-  Future<Uint8List?> original(String id) =>
-      _channel.invokeMethod<Uint8List>('original', {'id': id});
+  Future<Uint8List?> picture(String id) =>
+      _channel.invokeMethod<Uint8List>('picture', {'id': id});
 
   @override
   Future<bool> share(String id) async =>

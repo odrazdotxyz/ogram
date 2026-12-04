@@ -134,6 +134,22 @@ void main() {
       find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4, On this phone')),
     );
     await pumpUntil(tester, find.byTooltip('Play'));
+    // A portrait recording: Info has the sides as shown.
+    await tester.tap(find.byTooltip('Info'));
+    await pumpUntil(tester, find.byKey(const ValueKey('info:Dimensions')));
+    expect(
+      tester
+          .widget<SelectableText>(
+            find.descendant(
+              of: find.byKey(const ValueKey('info:Dimensions')),
+              matching: find.byType(SelectableText),
+            ),
+          )
+          .data,
+      '240 × 320',
+    );
+    await tester.tapAt(const Offset(200, 60)); // closes the sheet
+    await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.byTooltip('Play'));
     await pumpUntil(
       tester,
