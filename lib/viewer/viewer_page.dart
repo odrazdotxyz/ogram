@@ -29,14 +29,21 @@ Future<void> openViewer(
       ..showSnackBar(const SnackBar(content: Text(serverOnlyNote)));
     return;
   }
-  final entries = [
+  var entries = [
     for (final e in shown)
       if (e.phone != null) e,
   ];
+  // By the picture, not the object: the list may have been refreshed since
+  // the tile was built.
+  final key = PhotoTile.keyOf(tapped);
+  var initial = entries.indexWhere((e) => PhotoTile.keyOf(e) == key);
+  if (initial < 0) {
+    entries = [tapped];
+    initial = 0;
+  }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          ViewerPage(entries: entries, initial: entries.indexOf(tapped)),
+      builder: (_) => ViewerPage(entries: entries, initial: initial),
     ),
   );
 }
@@ -58,6 +65,10 @@ class _ViewerPageState extends State<ViewerPage> {
     initialPage: widget.initial,
   );
   late int _index = widget.initial;
+
+  /// The page the viewer has stopped on: only it reads its picture or holds
+  /// a player, so swiping past pictures reads nothing.
+  late int _settled = widget.initial;
   bool _chrome = true;
   bool _zoomed = false;
 
@@ -102,9 +113,10 @@ class _ViewerPageState extends State<ViewerPage> {
   Widget _page(TimelineEntry e, int i) {
     final a = e.phone!;
     final Widget body = a.kind == Kind.video
-        ? VideoView(entry: e, active: i == _index, showControls: _chrome)
+        ? VideoView(entry: e, active: i == _settled, showControls: _chrome)
         : PictureView(
             entry: e,
+            active: i == _settled,
             onZoomChanged: (z) => setState(() => _zoomed = z),
           );
     return Semantics(
@@ -136,17 +148,23 @@ class _ViewerPageState extends State<ViewerPage> {
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          PageView.builder(
-            controller: _pages,
-            physics: _zoomed
-                ? const NeverScrollableScrollPhysics()
-                : const PageScrollPhysics(),
-            itemCount: widget.entries.length,
-            onPageChanged: (i) => setState(() {
-              _index = i;
-              _zoomed = false;
-            }),
-            itemBuilder: (context, i) => _page(widget.entries[i], i),
+          NotificationListener<ScrollEndNotification>(
+            onNotification: (_) {
+              if (_settled != _index) setState(() => _settled = _index);
+              return false;
+            },
+            child: PageView.builder(
+              controller: _pages,
+              physics: _zoomed
+                  ? const NeverScrollableScrollPhysics()
+                  : const PageScrollPhysics(),
+              itemCount: widget.entries.length,
+              onPageChanged: (i) => setState(() {
+                _index = i;
+                _zoomed = false;
+              }),
+              itemBuilder: (context, i) => _page(widget.entries[i], i),
+            ),
           ),
           if (_chrome)
             Positioned(

@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -17,16 +16,22 @@ const fallbackEdge = 1024;
 
 const goneNote = 'This picture is no longer on the phone.';
 
-/// One phone picture, full screen: the original bytes (never copied to the
-/// cache), zoomable; the large thumbnail when the original cannot be shown.
+const cannotShowNote = 'This picture cannot be shown.';
+
+/// One phone picture, full screen, zoomable: the phone decodes it at most
+/// [maxDecodeEdge] pixels (never copied to the cache); the large thumbnail
+/// when it cannot. Only an [active] view (the page the viewer stopped on)
+/// reads the picture; until then it shows the grid's thumbnail.
 class PictureView extends StatefulWidget {
   const PictureView({
     super.key,
     required this.entry,
     required this.onZoomChanged,
+    this.active = true,
   });
 
   final TimelineEntry entry;
+  final bool active;
 
   /// Told when the picture is zoomed in (true) or back at its fit (false).
   final ValueChanged<bool> onZoomChanged;
@@ -42,24 +47,36 @@ class _PictureViewState extends State<PictureView> {
 
   bool _loaded = false;
   bool _gone = false;
-  PhoneDetails? _details;
   Uint8List? _bytes;
   Uint8List? _fallback;
   bool _fallingBack = false;
+  bool _nothing = false;
+  ImageProvider? _shown;
 
   String get _id => widget.entry.phone!.id;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_loaded) {
-      _loaded = true;
-      _load(Services.of(context).phone);
-    }
+    _maybeLoad();
+  }
+
+  @override
+  void didUpdateWidget(PictureView old) {
+    super.didUpdateWidget(old);
+    _maybeLoad();
+  }
+
+  void _maybeLoad() {
+    if (_loaded || !widget.active) return;
+    _loaded = true;
+    _load(Services.of(context).phone);
   }
 
   @override
   void dispose() {
+    // A decoded picture is large: it leaves the image cache with the view.
+    _shown?.evict();
     _zoom.dispose();
     super.dispose();
   }
@@ -67,17 +84,17 @@ class _PictureViewState extends State<PictureView> {
   Future<void> _load(PhoneLibrary phone) async {
     PhoneDetails? details;
     Uint8List? bytes;
+    var failed = false;
     try {
       details = await phone.details(_id);
-      bytes = await phone.original(_id);
+      if (details != null) bytes = await phone.picture(_id);
     } catch (_) {
-      // Unreadable: the large thumbnail below.
+      failed = true; // not known to be gone: the large thumbnail below
     }
     if (!mounted) return;
     setState(() {
-      _details = details;
       _bytes = bytes;
-      _gone = details == null && bytes == null;
+      _gone = !failed && details == null;
     });
     if (bytes == null && !_gone) _fallBack();
   }
@@ -94,21 +111,19 @@ class _PictureViewState extends State<PictureView> {
     setState(() {
       _bytes = null;
       _fallback = thumb;
+      _nothing = thumb == null;
     });
   }
 
-  ImageProvider _provider(Uint8List bytes) {
-    final d = _details;
-    final image = MemoryImage(bytes);
-    if (d == null || math.max(d.width, d.height) <= maxDecodeEdge) {
-      return image;
-    }
-    // The decoder sees the stored sides; the details have the displayed ones.
-    // Capping one side keeps the proportions either way.
-    return d.width >= d.height
-        ? ResizeImage(image, width: maxDecodeEdge, allowUpscaling: false)
-        : ResizeImage(image, height: maxDecodeEdge, allowUpscaling: false);
-  }
+  /// Never decoded beyond [maxDecodeEdge], whatever the phone said of its
+  /// size (the phone already sends it no larger: this is the guard).
+  ImageProvider _provider(Uint8List bytes) => _shown ??= ResizeImage(
+    MemoryImage(bytes),
+    width: maxDecodeEdge,
+    height: maxDecodeEdge,
+    policy: ResizeImagePolicy.fit,
+    allowUpscaling: false,
+  );
 
   void _toggleZoom() {
     final zoomIn = !_zoomed;
@@ -193,6 +208,10 @@ class _PictureViewState extends State<PictureView> {
         _fallback!,
         fit: BoxFit.contain,
         excludeFromSemantics: true,
+      );
+    } else if (_nothing && thumb == null) {
+      image = const Center(
+        child: Text(cannotShowNote, style: TextStyle(color: Colors.white)),
       );
     } else if (thumb != null) {
       image = Image.memory(

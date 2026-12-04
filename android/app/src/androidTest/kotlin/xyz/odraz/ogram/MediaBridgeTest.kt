@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.ExifInterface
 import android.os.Build
@@ -22,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +80,8 @@ class MediaBridgeTest {
 
     /** A [w] × [h] JPEG in Pictures/ogramtest, with an EXIF orientation when [orientation] is set. */
     private fun insertJpeg(w: Int, h: Int, orientation: Int? = null): Pair<String, ByteArray> {
+        // RELATIVE_PATH and IS_PENDING exist from Android 10: older systems skip these tests.
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
         val tmp = File.createTempFile("ogram", ".jpg", context.cacheDir)
         tmp.outputStream().use { out ->
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
@@ -151,11 +155,29 @@ class MediaBridgeTest {
         assertEquals(40, d.getInt("height"))
     }
 
+    private fun sides(jpeg: ByteArray): Pair<Int, Int> {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, o)
+        return Pair(o.outWidth, o.outHeight)
+    }
+
     @Test
-    fun originalIsTheFile() {
-        val (id, bytes) = insertJpeg(40, 30)
-        assertTrue(bytes.contentEquals(bridge.original(id)))
-        assertNull(bridge.original("999999999"))
+    fun pictureIsAtMost4096() {
+        val (id, _) = insertJpeg(5000, 1000)
+        val (w, h) = sides(bridge.picture(id)!!)
+        assertEquals(4096, w)
+        assertTrue("height $h", h in 818..820)
+    }
+
+    @Test
+    fun pictureIsUpright() {
+        val (id, _) = insertJpeg(40, 30, ExifInterface.ORIENTATION_ROTATE_90)
+        assertEquals(Pair(30, 40), sides(bridge.picture(id)!!))
+    }
+
+    @Test
+    fun pictureOfAGoneAssetIsNull() {
+        assertNull(bridge.picture("999999999"))
         assertNull(bridge.details("999999999"))
     }
 

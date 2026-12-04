@@ -5,7 +5,8 @@
 #   tool/e2e_android.sh screens   # a walk through the screens, screenshots into
 #                                 # SCREENSHOTS_DIR (default build/screenshots)
 # It puts one picture on the server only, two on the emulator's camera folder
-# with a portrait photo (stored landscape, EXIF orientation 6) and a 3 s video,
+# with a portrait photo (stored landscape, EXIF orientation 6) and a 3 s portrait
+# video (stored landscape, rotation 90); it needs ImageMagick, Pillow and ffmpeg,
 # grants the photo permission, runs integration_test/ and cleans up.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -50,8 +51,10 @@ im = Image.open(sys.argv[1]).convert("RGB")
 exif = Image.Exif()
 exif[0x0112] = 6
 im.save(sys.argv[2], exif=exif)' "$work/portrait.png" "$work/ogram-e2e-portrait.jpg"
+# A portrait recording as phones store one: 320 x 240 with a rotation of 90.
 ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=25 -t 3 -pix_fmt yuv420p \
-  -c:v libx264 "$work/ogram-e2e-clip.mp4"
+  -c:v libx264 "$work/clip.mp4"
+ffmpeg -loglevel error -display_rotation 90 -i "$work/clip.mp4" -c copy "$work/ogram-e2e-clip.mp4"
 
 # The server, fresh: no manifest (so the app asks for the Photos folder), and
 # /Photos/ogram holding one picture the phone does not have.

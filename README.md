@@ -27,7 +27,8 @@ builds the same debug APK on every pull request (artifact `ogram-debug-apk`).
 **Testing the app:** `flutter test` (unit and widget tests, no device). On the emulator, against a throwaway Nextcloud
 (`cd ../archive-companion && eval "$(testenv/seed.sh nextcloud)"` first, and `docker compose -f
 testenv/docker-compose.yml down -v` after): `tool/emulator.sh start`, then `tool/e2e_android.sh` (the end-to-end test)
-or `tool/e2e_android.sh screens` (a walk through the screens with screenshots), and the Kotlin tests with
+or `tool/e2e_android.sh screens` (a walk through the screens with screenshots; both need ImageMagick, ffmpeg and
+Python's Pillow to make the test pictures), and the Kotlin tests with
 `tool/android_tests.sh` (each class on its own install, as the permission states need). `tool/emulator.sh stop` ends it.
 
 ## Licence

@@ -114,7 +114,7 @@ void main() {
     final s = viewerServices(entries);
     fakePhone(s)
       ..detailsById.remove('p2')
-      ..originals.remove('p2');
+      ..pictures.remove('p2');
     await pumpApp(tester, services: s);
     await open(tester, p2);
     expect(
@@ -130,7 +130,7 @@ void main() {
     tester,
   ) async {
     final s = viewerServices(entries);
-    final phone = fakePhone(s)..originals['p1'] = Uint8List.fromList([1, 2, 3]);
+    final phone = fakePhone(s)..pictures['p1'] = Uint8List.fromList([1, 2, 3]);
     final edges = <int>[];
     phone.onThumbnail = (id, edge) => edges.add(edge);
     await pumpApp(tester, services: s);
@@ -149,7 +149,8 @@ void main() {
 
   testWidgets('a huge picture is decoded at most 4096 px', (tester) async {
     final s = viewerServices(entries);
-    fakePhone(s).detailsById['p1'] = picture(width: 12000, height: 9000);
+    // Even when the phone does not know its size.
+    fakePhone(s).detailsById['p1'] = picture(width: 0, height: 0);
     await pumpApp(tester, services: s);
     await open(tester, p1);
     final shown = tester.widget<Image>(
@@ -159,8 +160,86 @@ void main() {
       ),
     );
     final provider = shown.image as ResizeImage;
-    expect(provider.width, 4096);
-    expect(provider.height, isNull);
+    expect(provider.width, maxDecodeEdge);
+    expect(provider.height, maxDecodeEdge);
+    expect(provider.policy, ResizeImagePolicy.fit);
+  });
+
+  testWidgets('a picture only partly in view is not read', (tester) async {
+    final s = viewerServices(entries);
+    await pumpApp(tester, services: s);
+    await open(tester, p2);
+    final g = await tester.startGesture(
+      tester.getCenter(find.byType(PageView)),
+    );
+    for (var i = 0; i < 10; i++) {
+      await g.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(pageOf(b1), findsOneWidget); // the next one shows in part
+    expect(fakePhone(s).pictureCalls, ['p2']);
+    await g.moveBy(const Offset(200, 0));
+    await g.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('an error reading the phone shows the thumbnail, not "gone"', (
+    tester,
+  ) async {
+    final s = viewerServices(entries);
+    final edges = <int>[];
+    fakePhone(s)
+      ..failing.add('p1')
+      ..onThumbnail = (id, edge) => edges.add(edge);
+    await pumpApp(tester, services: s);
+    await open(tester, p1);
+    expect(find.text(goneNote), findsNothing);
+    expect(edges, contains(fallbackEdge));
+  });
+
+  testWidgets('a picture with nothing to show says so', (tester) async {
+    final s = viewerServices(entries);
+    fakePhone(s)
+      ..pictures.remove('p1')
+      ..thumbnailBytes = null;
+    await pumpApp(tester, services: s);
+    await open(tester, p1);
+    expect(find.text('This picture cannot be shown.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('a tap while the timeline refreshes still opens the picture', (
+    tester,
+  ) async {
+    await pumpApp(tester, services: viewerServices(entries));
+    // The list the tile was built from was replaced: equal pictures, other objects.
+    final fresh = [
+      for (final e in entries)
+        TimelineEntry(state: e.state, phone: e.phone, server: e.server),
+    ];
+    openViewer(tester.element(find.byType(PhotosTab)), fresh, p2);
+    await tester.pumpAndSettle();
+    expect(pageOf(p2), findsOneWidget);
+  });
+
+  testWidgets('closing the viewer frees its picture', (tester) async {
+    await pumpApp(tester, services: viewerServices(entries));
+    await open(tester, p1);
+    final provider = tester
+        .widget<Image>(
+          find.descendant(
+            of: find.byType(PictureView),
+            matching: find.byType(Image),
+          ),
+        )
+        .image;
+    final key = (await tester.runAsync(
+      () => provider.obtainKey(ImageConfiguration.empty),
+    ))!;
+    expect(imageCache.statusForKey(key).untracked, isFalse);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(imageCache.statusForKey(key).untracked, isTrue);
   });
 
   for (final a in themes) {

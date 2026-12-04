@@ -105,6 +105,18 @@ void main() {
     expect(find.byTooltip('Play'), findsNothing);
   });
 
+  testWidgets('an error reading the phone says the video cannot be played', (
+    tester,
+  ) async {
+    final s = viewerServices([v1]);
+    fakePhone(s).failing.add('v1');
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    expect(find.text('This video cannot be played.'), findsOneWidget);
+    expect(find.text('This picture is no longer on the phone.'), findsNothing);
+  });
+
   testWidgets('a tap hides the video controls with the rest', (tester) async {
     await open(tester, [v1]);
     await tester.tap(find.byKey(const ValueKey('page:phone:v1')));

@@ -17,7 +17,7 @@ final png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR4nGP4z8AARww4OQD1MQv1NXv7ggAAAABJRU5ErkJggg==',
 );
 
-/// Another valid PNG (2 × 2, blue), to tell a thumbnail from an original.
+/// Another valid PNG (2 × 2, blue), to tell a thumbnail from the picture.
 final thumbPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAD0lEQVR4nGNgYPgPRmAKABf2A/1+6zfzAAAAAElFTkSuQmCC',
 );
@@ -51,7 +51,7 @@ TimelineEntry phoneVideo(String id, DateTime t) => TimelineEntry(
 );
 
 /// Services whose timeline is [entries] and whose phone knows every phone
-/// copy among them (a picture: [png] as its original; a video: [video]).
+/// copy among them (a picture: [png] as its picture; a video: [video]).
 Services viewerServices(List<TimelineEntry> entries) {
   final core = FakeCore()
     ..timelineResult = Timeline(entries: entries, partial: false);
@@ -64,7 +64,7 @@ Services viewerServices(List<TimelineEntry> entries) {
       phone.detailsById[a.id] = video(id: a.id);
     } else {
       phone.detailsById[a.id] = picture(id: a.id);
-      phone.originals[a.id] = png;
+      phone.pictures[a.id] = png;
     }
   }
   return Services.fake(core: core, phone: phone);

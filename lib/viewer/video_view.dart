@@ -49,13 +49,17 @@ class _VideoViewState extends State<VideoView> {
 
   Future<void> _load(PhoneLibrary phone) async {
     PhoneDetails? d;
+    var failed = false;
     try {
       d = await phone.details(widget.entry.phone!.id);
-    } catch (_) {}
+    } catch (_) {
+      failed = true; // not known to be gone
+    }
     if (!mounted) return;
     setState(() {
       _details = d;
-      _gone = d == null;
+      _gone = !failed && d == null;
+      _failed = failed;
     });
     _sync();
   }

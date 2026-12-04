@@ -81,9 +81,10 @@ abstract class PhoneLibrary {
   /// The picture's details; null when it is gone or not readable.
   Future<PhoneDetails?> details(String id);
 
-  /// The picture's bytes, for the viewer; null when it is gone, a video, or
-  /// larger than 64 MiB.
-  Future<Uint8List?> original(String id);
+  /// The picture for the viewer: a JPEG, upright, at most 4096 pixels on its
+  /// longer side (decoded on the phone's side, so no file of any size is
+  /// sent whole); null when it is gone, a video, or cannot be decoded.
+  Future<Uint8List?> picture(String id);
 
   /// Opens the system's share sheet; false when the picture is gone or there
   /// is nothing to share from.
