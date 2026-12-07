@@ -130,7 +130,7 @@ void main() {
     expect(calls.last.arguments, {'id': '8'});
   });
 
-  test('picture and share pass the id', () async {
+  test('picture passes the id and the edge, share the id', () async {
     answer(
       (c) => switch (c.method) {
         'picture' => Uint8List.fromList([1, 2, 3]),
@@ -140,10 +140,12 @@ void main() {
     );
     final lib = ChannelPhoneLibrary();
     expect(await lib.picture('7'), [1, 2, 3]);
+    expect(await lib.picture('7', edge: 2400), [1, 2, 3]);
     expect(await lib.share('7'), isTrue);
-    expect(calls.map((c) => c.method), ['picture', 'share']);
+    expect(calls.map((c) => c.method), ['picture', 'picture', 'share']);
     expect(calls.map((c) => c.arguments), [
-      {'id': '7'},
+      {'id': '7', 'edge': 4096},
+      {'id': '7', 'edge': 2400},
       {'id': '7'},
     ]);
   });

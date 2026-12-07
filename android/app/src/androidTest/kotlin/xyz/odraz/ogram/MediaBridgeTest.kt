@@ -170,6 +170,19 @@ class MediaBridgeTest {
     }
 
     @Test
+    fun pictureAtTheScreensSize() {
+        val (id, _) = insertJpeg(5000, 1000)
+        val (w, h) = sides(bridge.picture(id, 1000)!!)
+        assertEquals(1000, w)
+        assertEquals(200, h)
+        // Never larger than the picture, nor than 4096.
+        val (bw, bh) = sides(bridge.picture(id, 9000)!!)
+        assertEquals(4096, bw)
+        assertTrue("height $bh", bh in 818..820)
+        assertEquals(Pair(40, 30), sides(bridge.picture(insertJpeg(40, 30).first, 1000)!!))
+    }
+
+    @Test
     fun pictureIsUpright() {
         val (id, _) = insertJpeg(40, 30, ExifInterface.ORIENTATION_ROTATE_90)
         assertEquals(Pair(30, 40), sides(bridge.picture(id)!!))

@@ -19,6 +19,10 @@ class PhoneFolder {
   final int count;
 }
 
+/// The longest side a picture is ever decoded at: enough to zoom, never
+/// enough to run the phone out of memory.
+const maxPictureEdge = 4096;
+
 /// What the viewer needs to know of a phone picture or video.
 class PhoneDetails {
   const PhoneDetails({
@@ -81,10 +85,11 @@ abstract class PhoneLibrary {
   /// The picture's details; null when it is gone or not readable.
   Future<PhoneDetails?> details(String id);
 
-  /// The picture for the viewer: a JPEG, upright, at most 4096 pixels on its
-  /// longer side (decoded on the phone's side, so no file of any size is
-  /// sent whole); null when it is gone, a video, or cannot be decoded.
-  Future<Uint8List?> picture(String id);
+  /// The picture for the viewer: a JPEG, upright, at most [edge] pixels on
+  /// its longer side (and never more than [maxPictureEdge]; decoded on the
+  /// phone's side, so no file of any size is sent whole); null when it is
+  /// gone, a video, or cannot be decoded.
+  Future<Uint8List?> picture(String id, {int edge = maxPictureEdge});
 
   /// Opens the system's share sheet; false when the picture is gone or there
   /// is nothing to share from.
