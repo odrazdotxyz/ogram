@@ -131,7 +131,7 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await pumpUntilGone(tester, find.byType(ViewerPage));
     await tester.tap(
-      find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4, On this phone')),
+      find.bySemanticsLabel(RegExp('ogram-e2e-clip.mp4, Video, On this phone')),
     );
     await pumpUntil(tester, find.byTooltip('Play'));
     // A portrait recording: Info has the sides as shown.
