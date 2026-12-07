@@ -14,23 +14,28 @@ Asset asset(
   kind: kind,
 );
 
-ServerFile file(String path, DateTime mod, {bool favorite = false}) =>
-    ServerFile(
-      path: path,
-      name: path.split('/').last,
-      mime: 'image/jpeg',
-      etag: 'e',
-      size: 10,
-      modTime: mod.toUtc(),
-      kind: Kind.image,
-      favorite: favorite,
-    );
+ServerFile file(
+  String path,
+  DateTime mod, {
+  bool favorite = false,
+  Kind kind = Kind.image,
+}) => ServerFile(
+  path: path,
+  name: path.split('/').last,
+  mime: 'image/jpeg',
+  etag: 'e',
+  size: 10,
+  modTime: mod.toUtc(),
+  kind: kind,
+  favorite: favorite,
+);
 
 ArchivedItem archived(
   String id,
   DateTime taken, {
   bool favorite = false,
   String restoredPath = '',
+  Kind kind = Kind.image,
 }) => ArchivedItem(
   id: id,
   name: '$id.jpg',
@@ -39,7 +44,7 @@ ArchivedItem archived(
   sha256: 'h$id',
   size: 10,
   taken: taken.toUtc(),
-  kind: Kind.image,
+  kind: kind,
   favorite: favorite,
 );
 

@@ -8,8 +8,8 @@ import 'thumbnail_cache.dart';
 import '../theme/palette.dart';
 
 /// One picture of the grid: its thumbnail, a badge for where it lives (each
-/// with its own shape and label, colour is never the only signal) and a star
-/// when it is a favorite.
+/// with its own shape and label, colour is never the only signal), a star
+/// when it is a favorite and a play mark when it is a video.
 class PhotoTile extends StatefulWidget {
   /// Keyed by its picture: a grid that reorders never hands one picture's
   /// state (and its thumbnail) to another.
@@ -83,8 +83,12 @@ class _PhotoTileState extends State<PhotoTile> {
     final e = widget.entry;
     final badge = badgeOf(e);
     final name = e.phone?.name ?? e.server?.name ?? e.archive!.name;
+    final kind = e.phone?.kind ?? e.server?.kind ?? e.archive!.kind;
+    final video = kind == Kind.video;
     return Semantics(
-      label: '$name, ${badge.label}${e.favorite ? ', Favorite' : ''}',
+      label:
+          '$name, ${video ? 'Video, ' : ''}${badge.label}'
+          '${e.favorite ? ', Favorite' : ''}',
       image: true,
       button: widget.onTap != null,
       onTap: widget.onTap,
@@ -113,6 +117,12 @@ class _PhotoTileState extends State<PhotoTile> {
               bottom: 4,
               child: _Badge(icon: badge.icon, palette: p),
             ),
+            if (video)
+              Positioned(
+                left: 4,
+                bottom: 4,
+                child: _Badge(icon: Icons.play_arrow, palette: p),
+              ),
             if (e.favorite)
               Positioned(
                 right: 4,
