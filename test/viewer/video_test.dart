@@ -140,8 +140,13 @@ void main() {
   }
 
   // A player that cannot tell a video's length (a video without an index,
-  // such as a fragmented MP4) reports zero, or less.
-  for (final unknown in [Duration.zero, const Duration(milliseconds: -1)]) {
+  // such as a fragmented MP4) reports zero, or less; Android's "unknown"
+  // (C.TIME_UNSET, in milliseconds) wraps to 1 ms on its way to a Duration.
+  for (final unknown in [
+    Duration.zero,
+    const Duration(milliseconds: -1),
+    const Duration(milliseconds: 1),
+  ]) {
     group(
       'when the player cannot tell the length (${unknown.inMilliseconds} ms)',
       () {

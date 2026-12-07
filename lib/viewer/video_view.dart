@@ -44,6 +44,11 @@ class _VideoViewState extends State<VideoView> {
   /// Where the video last was before it ended, when it has no length.
   Duration _last = Duration.zero;
 
+  /// A length the player really knows. Android's "unknown" (C.TIME_UNSET,
+  /// near the smallest 64-bit number of milliseconds) wraps to 1 ms once
+  /// made microseconds; no video is that short (a frame is some 30 ms).
+  static bool _knownLength(Duration d) => d > const Duration(milliseconds: 1);
+
   /// Stands for the length when nobody knows it: longer than any video.
   static const _unknownLength = Duration(days: 365);
 
@@ -106,11 +111,9 @@ class _VideoViewState extends State<VideoView> {
 
   void _changed() {
     final p = _player;
-    if (p != null &&
-        p.value.isInitialized &&
-        p.value.duration <= Duration.zero) {
+    if (p != null && p.value.isInitialized && !_knownLength(p.value.duration)) {
       // A player cannot tell the length of a video without an index (a
-      // fragmented MP4, say): zero, or less. The controller holds its
+      // fragmented MP4, say): zero, or less, or 1 ms on Android. The controller holds its
       // position, its seeks and its replay at that length, so it is given
       // the phone's length instead, or one longer than any video.
       final phone = _details?.duration;
