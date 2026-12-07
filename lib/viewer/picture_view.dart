@@ -60,6 +60,7 @@ class _PictureViewState extends State<PictureView> {
   Uint8List? _full;
   bool _fullAsked = false;
   Uint8List? _fallback;
+  Uint8List? _large;
   bool _fallingBack = false;
   bool _nothing = false;
 
@@ -94,7 +95,19 @@ class _PictureViewState extends State<PictureView> {
   void _maybeLoad() {
     if (_loaded || !(widget.active || widget.ahead)) return;
     _loaded = true;
-    _load(Services.of(context).phone);
+    final phone = Services.of(context).phone;
+    _readLarge(phone);
+    _load(phone);
+  }
+
+  /// The large thumbnail, at once (the phone keeps it): sharper than the
+  /// grid's while the picture is read.
+  Future<void> _readLarge(PhoneLibrary phone) async {
+    Uint8List? b;
+    try {
+      b = await phone.thumbnail(_id, fallbackEdge);
+    } catch (_) {} // the grid's stays
+    if (mounted && b != null) setState(() => _large = b);
   }
 
   @override
@@ -195,9 +208,9 @@ class _PictureViewState extends State<PictureView> {
 
   @override
   Widget build(BuildContext context) {
-    final thumb = Services.of(
-      context,
-    ).thumbnails.peek(PhotoTile.keyOf(widget.entry));
+    final thumb =
+        _large ??
+        Services.of(context).thumbnails.peek(PhotoTile.keyOf(widget.entry));
     if (_gone) {
       return Center(
         child: Column(
