@@ -5,14 +5,27 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-/// A video player for tests: every video is 65 s long, 1920 × 1080, and
-/// what the app asks of it is recorded.
+/// A video player for tests: every video is [length] long (65 s), 1920 ×
+/// 1080, and what the app asks of it is recorded.
 class FakeVideoPlatform extends VideoPlayerPlatform {
   final List<String> created = [];
   final List<int> disposed = [];
   final List<int> played = [];
   final List<int> paused = [];
+  final List<Duration> seeks = [];
   final Map<int, Duration> _position = {};
+
+  /// The length the player reports; zero or less when it cannot tell (a
+  /// video without an index, such as a fragmented MP4).
+  Duration length = const Duration(seconds: 65);
+
+  /// Where every player is: as a playing video moves on.
+  set position(Duration d) {
+    for (final id in _events.keys) {
+      _position[id] = d;
+    }
+  }
+
   final Map<int, StreamController<VideoEvent>> _events = {};
   int _next = 0;
 
@@ -28,11 +41,18 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
     }
   }
 
-  static VideoEvent _initialized() => VideoEvent(
+  VideoEvent _initialized() => VideoEvent(
     eventType: VideoEventType.initialized,
-    duration: const Duration(seconds: 65),
+    duration: length,
     size: const Size(1920, 1080),
   );
+
+  /// Every player plays to its end.
+  void complete() {
+    for (final e in _events.values) {
+      e.add(VideoEvent(eventType: VideoEventType.completed));
+    }
+  }
 
   /// Players created and not yet disposed.
   int get alive => created.length - disposed.length;
@@ -78,8 +98,10 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   Future<void> pause(int playerId) async => paused.add(playerId);
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async =>
-      _position[playerId] = position;
+  Future<void> seekTo(int playerId, Duration position) async {
+    seeks.add(position);
+    _position[playerId] = position;
+  }
 
   @override
   Future<Duration> getPosition(int playerId) async =>

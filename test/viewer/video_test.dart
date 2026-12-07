@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/models.dart';
+import 'package:ogram/phone/phone_library.dart';
 import 'package:ogram/viewer/format.dart';
 import 'package:ogram/viewer/viewer_page.dart';
 import 'package:ogram/viewer/video_view.dart';
@@ -136,5 +137,93 @@ void main() {
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       handle.dispose();
     });
+  }
+
+  // A player that cannot tell a video's length (a video without an index,
+  // such as a fragmented MP4) reports zero, or less.
+  for (final unknown in [Duration.zero, const Duration(milliseconds: -1)]) {
+    group(
+      'when the player cannot tell the length (${unknown.inMilliseconds} ms)',
+      () {
+        setUp(() => player.length = unknown);
+
+        Future<void> openLong(WidgetTester tester, {int? seconds}) async {
+          final s = viewerServices([v1]);
+          fakePhone(s).detailsById['v1'] = seconds == null
+              ? const PhoneDetails(
+                  uri: 'content://media/external/video/media/v1',
+                  mime: 'video/mp4',
+                  width: 1920,
+                  height: 1080,
+                  folderPath: 'DCIM/Camera',
+                )
+              : video(id: 'v1', seconds: seconds);
+          await pumpApp(tester, services: s);
+          await tester.tap(tileOf(v1));
+          await tester.pumpAndSettle();
+        }
+
+        testWidgets('the time counts with the length the phone knows', (
+          tester,
+        ) async {
+          await openLong(tester, seconds: 3190);
+          await tester.tap(find.byTooltip('Play'));
+          await tester.pumpAndSettle();
+          player.position = const Duration(minutes: 2, seconds: 5);
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text('2:05 / 53:10'), findsOneWidget);
+          final bar = tester.widget<Slider>(find.byType(Slider));
+          expect(bar.max, 3190000);
+          expect(bar.value, 125000);
+        });
+
+        testWidgets('dragging the bar moves in the video', (tester) async {
+          await openLong(tester, seconds: 3190);
+          final bar = tester.widget<Slider>(find.byType(Slider));
+          bar.onChanged!(1800000);
+          await tester.pump(const Duration(seconds: 1));
+          expect(player.seeks.last, const Duration(minutes: 30));
+          expect(find.text('30:00 / 53:10'), findsOneWidget);
+        });
+
+        testWidgets('play after pause goes on where it was', (tester) async {
+          await openLong(tester, seconds: 3190);
+          await tester.tap(find.byTooltip('Play'));
+          await tester.pumpAndSettle();
+          player.position = const Duration(minutes: 10);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.tap(find.byTooltip('Pause'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Play'));
+          await tester.pumpAndSettle();
+          expect(player.seeks, isEmpty);
+        });
+
+        testWidgets('with no length anywhere the time shows without a bar', (
+          tester,
+        ) async {
+          await openLong(tester);
+          await tester.tap(find.byTooltip('Play'));
+          await tester.pumpAndSettle();
+          player.position = const Duration(seconds: 42);
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text('0:42'), findsOneWidget);
+          expect(find.byType(Slider), findsNothing);
+        });
+
+        testWidgets('with no length, the end shows where it ended', (
+          tester,
+        ) async {
+          await openLong(tester);
+          await tester.tap(find.byTooltip('Play'));
+          await tester.pumpAndSettle();
+          player.position = const Duration(minutes: 53, seconds: 9);
+          await tester.pump(const Duration(seconds: 1));
+          player.complete();
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text('53:09'), findsOneWidget);
+        });
+      },
+    );
   }
 }

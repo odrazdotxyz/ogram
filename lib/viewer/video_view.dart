@@ -38,6 +38,15 @@ class _VideoViewState extends State<VideoView> {
   /// Play was pressed before the video was ready: it plays once it is.
   bool _playWhenReady = false;
 
+  /// Neither the player nor the phone knows the video's length.
+  bool _noLength = false;
+
+  /// Where the video last was before it ended, when it has no length.
+  Duration _last = Duration.zero;
+
+  /// Stands for the length when nobody knows it: longer than any video.
+  static const _unknownLength = Duration(days: 365);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -89,12 +98,30 @@ class _VideoViewState extends State<VideoView> {
     final p = _player;
     _player = null;
     _playWhenReady = false;
+    _noLength = false;
+    _last = Duration.zero;
     p?.removeListener(_changed);
     p?.dispose();
   }
 
   void _changed() {
     final p = _player;
+    if (p != null &&
+        p.value.isInitialized &&
+        p.value.duration <= Duration.zero) {
+      // A player cannot tell the length of a video without an index (a
+      // fragmented MP4, say): zero, or less. The controller holds its
+      // position, its seeks and its replay at that length, so it is given
+      // the phone's length instead, or one longer than any video.
+      final phone = _details?.duration;
+      final known = phone != null && phone > Duration.zero;
+      _noLength = !known;
+      p.value = p.value.copyWith(duration: known ? phone : _unknownLength);
+      return; // the change above calls back here
+    }
+    if (_noLength && p != null && !p.value.isCompleted) {
+      _last = p.value.position;
+    }
     if (_playWhenReady && p != null && p.value.isInitialized) {
       _playWhenReady = false;
       // After the controller has finished its own start (which applies the
@@ -146,10 +173,16 @@ class _VideoViewState extends State<VideoView> {
     final thumb = Services.of(
       context,
     ).thumbnails.peek(PhotoTile.keyOf(widget.entry));
-    final length = ready
+    final Duration? length = _noLength
+        ? null
+        : ready
         ? p.value.duration
         : (_details?.duration ?? Duration.zero);
-    final position = ready ? p.value.position : Duration.zero;
+    final position = !ready
+        ? Duration.zero
+        : _noLength && p.value.isCompleted
+        ? _last
+        : p.value.position;
     final playing = (ready && p.value.isPlaying) || _playWhenReady;
     return Stack(
       fit: StackFit.expand,
@@ -197,27 +230,32 @@ class _VideoViewState extends State<VideoView> {
                       onPressed: _playPause,
                     ),
                     Expanded(
-                      child: Semantics(
-                        label: 'Position',
-                        child: Slider(
-                          value: position.inMilliseconds
-                              .clamp(0, length.inMilliseconds)
-                              .toDouble(),
-                          max: length.inMilliseconds.toDouble().clamp(
-                            1,
-                            double.infinity,
-                          ),
-                          onChanged: ready
-                              ? (v) =>
-                                    p.seekTo(Duration(milliseconds: v.round()))
-                              : null,
-                        ),
-                      ),
+                      child: length == null
+                          ? const SizedBox.shrink()
+                          : Semantics(
+                              label: 'Position',
+                              child: Slider(
+                                value: position.inMilliseconds
+                                    .clamp(0, length.inMilliseconds)
+                                    .toDouble(),
+                                max: length.inMilliseconds.toDouble().clamp(
+                                  1,
+                                  double.infinity,
+                                ),
+                                onChanged: ready
+                                    ? (v) => p.seekTo(
+                                        Duration(milliseconds: v.round()),
+                                      )
+                                    : null,
+                              ),
+                            ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: Text(
-                        '${formatDuration(position)} / ${formatDuration(length)}',
+                        length == null
+                            ? formatDuration(position)
+                            : '${formatDuration(position)} / ${formatDuration(length)}',
                         style: const TextStyle(color: Colors.white),
                       ),
                     ),
