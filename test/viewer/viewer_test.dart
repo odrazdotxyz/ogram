@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -234,6 +236,29 @@ void main() {
     // The full picture is still decoding: the sharp one stays meanwhile.
     expect(thumbShown(), findsNothing);
     await settleImages(tester);
+  });
+
+  testWidgets('the large thumbnail shows while the picture is read', (
+    tester,
+  ) async {
+    final s = viewerServices(entries);
+    final hold = Completer<void>();
+    fakePhone(s)
+      ..holdPictures = hold
+      ..thumbnailsByEdge[fallbackEdge] = largeThumbPng;
+    await pumpApp(tester, services: s);
+    await open(tester, p1);
+    Finder shows(Uint8List bytes) => find.descendant(
+      of: find.byType(PictureView),
+      matching: find.byWidgetPredicate(
+        (w) => w is Image && listEquals(bytesOf(w), bytes),
+      ),
+    );
+    expect(shows(largeThumbPng), findsOneWidget);
+    hold.complete();
+    await settleImages(tester);
+    expect(shows(png), findsOneWidget);
+    expect(shows(largeThumbPng), findsNothing);
   });
 
   testWidgets('a picture no larger than the screen is read once', (

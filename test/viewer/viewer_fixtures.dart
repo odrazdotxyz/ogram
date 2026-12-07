@@ -22,6 +22,11 @@ final thumbPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAD0lEQVR4nGNgYPgPRmAKABf2A/1+6zfzAAAAAElFTkSuQmCC',
 );
 
+/// A third valid PNG (3 × 3, green): the viewer's large thumbnail.
+final largeThumbPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAD0lEQVR4nGNgOMEARVhYAGmWBwm+B8cVAAAAAElFTkSuQmCC',
+);
+
 final t0 = DateTime.now().subtract(const Duration(hours: 1));
 
 /// [n] minutes before [t0], so a list is in the timeline's order.

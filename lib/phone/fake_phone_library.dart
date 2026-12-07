@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import '../core/models.dart';
@@ -23,6 +24,13 @@ class FakePhoneLibrary implements PhoneLibrary {
 
   /// Thumbnails by asset id; [thumbnailBytes] for the others.
   Map<String, Uint8List> thumbnails = {};
+
+  /// Thumbnails by edge, before those by id: tells the viewer's large
+  /// thumbnail from the grid's.
+  Map<int, Uint8List> thumbnailsByEdge = {};
+
+  /// When set, [picture] answers only once it completes.
+  Completer<void>? holdPictures;
 
   /// What [details], [picture] and [share] answer, by asset id.
   Map<String, PhoneDetails> detailsById = {};
@@ -77,7 +85,7 @@ class FakePhoneLibrary implements PhoneLibrary {
   @override
   Future<Uint8List?> thumbnail(String id, int edge) async {
     onThumbnail?.call(id, edge);
-    return thumbnails[id] ?? thumbnailBytes;
+    return thumbnailsByEdge[edge] ?? thumbnails[id] ?? thumbnailBytes;
   }
 
   @override
@@ -95,6 +103,7 @@ class FakePhoneLibrary implements PhoneLibrary {
   @override
   Future<Uint8List?> picture(String id, {int edge = maxPictureEdge}) async {
     pictureEdges.add('$id@$edge');
+    await holdPictures?.future;
     if (failing.contains(id)) throw StateError('cannot read $id');
     final p = pictures[id];
     // A fresh copy each time, as from the phone.
