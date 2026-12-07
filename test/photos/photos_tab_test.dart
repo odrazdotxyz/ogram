@@ -68,6 +68,37 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a video\'s tile has a play mark and says it is a video', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpApp(
+      tester,
+      services: services(
+        entries: [
+          phoneOnly('p', t),
+          TimelineEntry(
+            state: EntryState.phone,
+            phone: asset('pv', t, kind: Kind.video),
+          ),
+          TimelineEntry(
+            state: EntryState.server,
+            server: file('/sv.mp4', t, kind: Kind.video),
+          ),
+          TimelineEntry(
+            state: EntryState.archived,
+            archive: archived('av', t, kind: Kind.video),
+          ),
+        ],
+      ),
+    );
+    expect(find.byType(PhotoTile), findsNWidgets(4));
+    expect(find.byIcon(Icons.play_arrow), findsNWidgets(3));
+    expect(find.bySemanticsLabel(RegExp('Video')), findsNWidgets(3));
+    expect(find.bySemanticsLabel(RegExp('^p.jpg, ')), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('the filter pill shows Phone, Server and favorites', (
     tester,
   ) async {
