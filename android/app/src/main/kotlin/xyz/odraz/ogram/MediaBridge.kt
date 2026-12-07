@@ -128,8 +128,9 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
             }
             "picture" -> {
                 val id = call.argument<String>("id") ?: ""
+                val edge = call.argument<Int>("edge") ?: MAX_EDGE
                 pictures.execute {
-                    val v = try { picture(id) } catch (_: Throwable) { null }
+                    val v = try { picture(id, edge) } catch (_: Throwable) { null }
                     main.post { result.success(v) }
                 }
                 return
@@ -327,16 +328,18 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     }
 
     /**
-     * The picture for the viewer: decoded upright, at most [MAX_EDGE] pixels
-     * on its longer side, as a JPEG. Null when it is gone, a video, or cannot
+     * The picture for the viewer: decoded upright, at most [edge] pixels on
+     * its longer side (the screen's, or [MAX_EDGE] once zoomed in, never
+     * more), as a JPEG. Null when it is gone, a video, or cannot
      * be decoded. Never more than one full-size picture's worth of memory, and
      * the pixels live outside the Java heap.
      */
-    internal fun picture(id: String): ByteArray? {
+    internal fun picture(id: String, edge: Int = MAX_EDGE): ByteArray? {
         val (uri, kind) = uriOf(id) ?: return null
         if (kind != "image") return null
+        val most = edge.coerceIn(1, MAX_EDGE)
         val bitmap = try {
-            if (Build.VERSION.SDK_INT >= 28) decodeNew(uri) else decodeOld(uri)
+            if (Build.VERSION.SDK_INT >= 28) decodeNew(uri, most) else decodeOld(uri, most)
         } catch (_: Exception) {
             return null
         } ?: return null
@@ -350,16 +353,16 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         }
     }
 
-    private fun scaleFor(w: Int, h: Int): Double = maxOf(w, h).let { if (it > MAX_EDGE) MAX_EDGE.toDouble() / it else 1.0 }
+    private fun scaleFor(w: Int, h: Int, most: Int): Double = maxOf(w, h).let { if (it > most) most.toDouble() / it else 1.0 }
 
     @androidx.annotation.RequiresApi(28)
-    private fun decodeNew(uri: Uri): Bitmap {
+    private fun decodeNew(uri: Uri, most: Int): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         // ImageDecoder applies the EXIF orientation; scaling both sides alike
-        // keeps the longer one at MAX_EDGE whichever way the picture is turned.
+        // keeps the longer one at [most] whichever way the picture is turned.
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val f = scaleFor(info.size.width, info.size.height)
+            val f = scaleFor(info.size.width, info.size.height, most)
             if (f < 1.0) {
                 decoder.setTargetSize(
                     maxOf(1, Math.round(info.size.width * f).toInt()),
@@ -369,15 +372,15 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         }
     }
 
-    private fun decodeOld(uri: Uri): Bitmap? {
+    private fun decodeOld(uri: Uri, most: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_EDGE) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= most) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         var b = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-        val f = scaleFor(b.width, b.height)
+        val f = scaleFor(b.width, b.height, most)
         val m = Matrix()
         if (f < 1.0) m.postScale(f.toFloat(), f.toFloat())
         val orientation = context.contentResolver.openInputStream(uri)?.use {

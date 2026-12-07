@@ -117,6 +117,7 @@ class _ViewerPageState extends State<ViewerPage> {
         : PictureView(
             entry: e,
             active: i == _settled,
+            ahead: (i - _settled).abs() == 1,
             onZoomChanged: (z) => setState(() => _zoomed = z),
           );
     return Semantics(
@@ -155,6 +156,8 @@ class _ViewerPageState extends State<ViewerPage> {
             },
             child: PageView.builder(
               controller: _pages,
+              // Builds the pages on either side, so they read ahead.
+              allowImplicitScrolling: true,
               physics: _zoomed
                   ? const NeverScrollableScrollPhysics()
                   : const PageScrollPhysics(),

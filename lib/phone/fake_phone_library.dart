@@ -31,8 +31,8 @@ class FakePhoneLibrary implements PhoneLibrary {
   /// Ids whose [details] and [picture] throw (the phone could not be read).
   final Set<String> failing = {};
 
-  /// The ids passed to [picture], in order.
-  final List<String> pictureCalls = [];
+  /// What [picture] was asked, in order: 'id@edge'.
+  final List<String> pictureEdges = [];
   bool shareWorks = true;
 
   /// The ids passed to [share], in order.
@@ -93,10 +93,12 @@ class FakePhoneLibrary implements PhoneLibrary {
   }
 
   @override
-  Future<Uint8List?> picture(String id) async {
-    pictureCalls.add(id);
+  Future<Uint8List?> picture(String id, {int edge = maxPictureEdge}) async {
+    pictureEdges.add('$id@$edge');
     if (failing.contains(id)) throw StateError('cannot read $id');
-    return pictures[id];
+    final p = pictures[id];
+    // A fresh copy each time, as from the phone.
+    return p == null ? null : Uint8List.fromList(p);
   }
 
   @override

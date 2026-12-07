@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,10 +164,38 @@ void main() {
     expect(provider.policy, ResizeImagePolicy.fit);
   });
 
-  testWidgets('a picture only partly in view is not read', (tester) async {
+  // The longer side of the test screen, in pixels.
+  int screenEdge(WidgetTester tester) =>
+      tester.view.physicalSize.longestSide.ceil();
+
+  testWidgets('a picture is read at the size of the screen', (tester) async {
+    final s = viewerServices(entries);
+    fakePhone(s).detailsById['p2'] = picture(width: 6000, height: 4000);
+    await pumpApp(tester, services: s);
+    await open(tester, p2);
+    final edge = screenEdge(tester);
+    expect(edge, lessThan(maxDecodeEdge));
+    expect(fakePhone(s).pictureEdges, contains('p2@$edge'));
+    expect(fakePhone(s).pictureEdges, isNot(contains('p2@$maxDecodeEdge')));
+  });
+
+  testWidgets('the pictures on either side are read ahead', (tester) async {
     final s = viewerServices(entries);
     await pumpApp(tester, services: s);
     await open(tester, p2);
+    final edge = screenEdge(tester);
+    expect(fakePhone(s).pictureEdges.toSet(), {
+      'p2@$edge',
+      'p1@$edge',
+      'b1@$edge',
+    });
+  });
+
+  testWidgets('a swipe reads nothing until it stops', (tester) async {
+    final s = viewerServices(entries);
+    await pumpApp(tester, services: s);
+    await open(tester, p2);
+    final before = fakePhone(s).pictureEdges.length;
     final g = await tester.startGesture(
       tester.getCenter(find.byType(PageView)),
     );
@@ -177,10 +204,51 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(pageOf(b1), findsOneWidget); // the next one shows in part
-    expect(fakePhone(s).pictureCalls, ['p2']);
+    expect(fakePhone(s).pictureEdges, hasLength(before));
     await g.moveBy(const Offset(200, 0));
     await g.up();
     await tester.pumpAndSettle();
+  });
+
+  Finder thumbShown() => find.descendant(
+    of: find.byType(PictureView),
+    matching: find.byWidgetPredicate(
+      (w) => w is Image && listEquals(bytesOf(w), thumbPng),
+    ),
+  );
+
+  testWidgets('zooming in reads the full picture, the sharp one stays', (
+    tester,
+  ) async {
+    final s = viewerServices(entries);
+    fakePhone(s).detailsById['p1'] = picture(width: 6000, height: 4000);
+    await pumpApp(tester, services: s);
+    await open(tester, p1);
+    expect(thumbShown(), findsNothing);
+    await tester.tap(pageOf(p1));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(pageOf(p1));
+    await tester.pump();
+    await tester.pump();
+    expect(fakePhone(s).pictureEdges, contains('p1@$maxDecodeEdge'));
+    // The full picture is still decoding: the sharp one stays meanwhile.
+    expect(thumbShown(), findsNothing);
+    await settleImages(tester);
+  });
+
+  testWidgets('a picture no larger than the screen is read once', (
+    tester,
+  ) async {
+    final s = viewerServices(entries);
+    await pumpApp(tester, services: s);
+    await open(tester, p1);
+    await tester.tap(pageOf(p1));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(pageOf(p1));
+    await tester.pumpAndSettle();
+    expect(fakePhone(s).pictureEdges.where((c) => c.startsWith('p1@')), [
+      'p1@${screenEdge(tester)}',
+    ]);
   });
 
   testWidgets('an error reading the phone shows the thumbnail, not "gone"', (
