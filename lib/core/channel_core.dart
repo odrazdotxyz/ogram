@@ -133,8 +133,8 @@ class ChannelCore implements Core {
       );
 
   @override
-  Future<List<TrashItem>> trashList() async =>
-      TrashItem.listFromJson(await _json('trashList'));
+  Future<void> deleteServer(String path, String etag, {required String op}) =>
+      _call<void>('deleteServer', {'op': op, 'path': path, 'etag': etag});
 
   @override
   Future<SyncSettings> settings() async =>

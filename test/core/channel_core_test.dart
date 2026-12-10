@@ -65,6 +65,25 @@ void main() {
     expect(jsonDecode(args['assets'] as String), [a.toJson()]);
   });
 
+  test('deleteServer sends the path and the version the user saw', () async {
+    answer((_) => null);
+    await ChannelCore().deleteServer('/Photos/a.jpg', '"e1"', op: 'delete-1');
+    expect(calls.single.method, 'deleteServer');
+    expect(calls.single.arguments, {
+      'op': 'delete-1',
+      'path': '/Photos/a.jpg',
+      'etag': '"e1"',
+    });
+  });
+
+  test('a file changed since it was shown is the code changed', () async {
+    answer((_) => throw PlatformException(code: 'changed', message: 'x'));
+    await expectLater(
+      ChannelCore().deleteServer('/Photos/a.jpg', 'e1', op: 'delete-1'),
+      throwsA(isA<CoreException>().having((e) => e.code, 'code', 'changed')),
+    );
+  });
+
   test('server is null when none is connected', () async {
     answer((_) => 'null');
     expect(await ChannelCore().server(), isNull);

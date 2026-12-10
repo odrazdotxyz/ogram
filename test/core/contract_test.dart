@@ -48,11 +48,6 @@ void main() {
     expect(b.skipped, isFalse);
   });
 
-  test('trash.json', () {
-    final items = TrashItem.listFromJson(golden('trash.json'));
-    expect(items.single.deleted, DateTime.utc(2026, 11, 30, 11));
-  });
-
   test('status.json', () {
     final s = SyncStatus.fromJson(golden('status.json'));
     expect(s.stopped, 'budget');
@@ -63,7 +58,6 @@ void main() {
     final s = SyncSettings.fromJson(golden('settings.json'));
     expect(s.wifiOnly, isTrue);
     expect(s.base, '/Photos/ogram');
-    expect(s.trashDays, 30);
     expect(s.folders, isEmpty);
   });
 

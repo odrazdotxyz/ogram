@@ -31,19 +31,7 @@ Services libraryServices({bool connected = true}) {
         Folder(name: '2026', path: '/Photos/2026'),
         Folder(name: 'Trips', path: '/Photos/Trips'),
       ],
-    }
-    ..trash = [
-      TrashItem(
-        id: 'x',
-        name: 'x.jpg',
-        folder: 'Camera',
-        sha256: '',
-        size: 1,
-        taken: t,
-        deleted: t,
-        kind: Kind.image,
-      ),
-    ];
+    };
   if (connected) {
     core.connected = const Server(
       adapter: 'opencloud',
@@ -86,7 +74,8 @@ void main() {
       expect(find.text('Favorites'), findsOneWidget);
       expect(find.text('1 picture'), findsOneWidget); // one favorite
       expect(find.text('Trash'), findsOneWidget);
-      expect(find.text('1 item · 30 days'), findsOneWidget);
+      // The trash is Android's: its own retention, no app setting.
+      expect(find.textContaining('days'), findsNothing);
       expect(find.text('On this phone'), findsOneWidget);
       expect(find.text('Camera'), findsOneWidget);
       expect(find.text('Screenshots'), findsOneWidget);

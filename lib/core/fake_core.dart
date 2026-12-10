@@ -9,7 +9,14 @@ class FakeCore implements Core {
   Timeline timelineResult = const Timeline(entries: [], partial: false);
   PhotosFolder photos = const PhotosFolder(folder: '', chosen: false);
   Map<String, List<Folder>> folders = {};
-  List<TrashItem> trash = [];
+
+  /// Every [deleteServer] call, as "path@etag".
+  final List<String> deletedServer = [];
+
+  /// Paths whose [deleteServer] fails (code "other"), or finds the file
+  /// changed since it was shown (code "changed").
+  final Set<String> deleteServerFails = {};
+  final Set<String> deleteServerChanged = {};
   NextcloudPoll Function() onPoll = () => const NextcloudPoll(done: false);
   Uint8List thumbnailBytes = Uint8List(0);
   String? failWith;
@@ -145,7 +152,16 @@ class FakeCore implements Core {
   );
 
   @override
-  Future<List<TrashItem>> trashList() => _do('trashList', () => trash);
+  Future<void> deleteServer(String path, String etag, {required String op}) =>
+      _do('deleteServer:$path', () {
+        if (deleteServerFails.contains(path)) {
+          throw const CoreException('other', 'fake failure');
+        }
+        if (deleteServerChanged.contains(path)) {
+          throw const CoreException('changed', 'changed since');
+        }
+        deletedServer.add('$path@$etag');
+      });
 
   @override
   Future<SyncSettings> settings() => _do(
@@ -157,7 +173,6 @@ class FakeCore implements Core {
       chargingOnly: false,
       folders: [],
       base: '/Photos/ogram',
-      trashDays: 30,
     ),
   );
 

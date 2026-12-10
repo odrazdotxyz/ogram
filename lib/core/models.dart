@@ -309,39 +309,6 @@ class BackupResult {
   final bool skipped, renamed;
 }
 
-/// A picture in the app's trash.
-class TrashItem {
-  const TrashItem({
-    required this.id,
-    required this.name,
-    required this.folder,
-    required this.sha256,
-    required this.size,
-    required this.taken,
-    required this.deleted,
-    required this.kind,
-  });
-
-  factory TrashItem.fromJson(Map<String, dynamic> j) => TrashItem(
-    id: _req(j, 'id'),
-    name: _req(j, 'name'),
-    folder: _req(j, 'folder'),
-    sha256: _req(j, 'sha256'),
-    size: _req<num>(j, 'size').toInt(),
-    taken: _time(j, 'taken'),
-    deleted: _time(j, 'deleted'),
-    kind: Kind.parse(_req(j, 'kind')),
-  );
-
-  static List<TrashItem> listFromJson(dynamic j) =>
-      _list(j).map(TrashItem.fromJson).toList();
-
-  final String id, name, folder, sha256;
-  final int size;
-  final DateTime? taken, deleted;
-  final Kind kind;
-}
-
 /// The status of the last sync run.
 class SyncStatus {
   const SyncStatus({
@@ -369,7 +336,7 @@ class SyncStatus {
   final String stopped;
 }
 
-/// The sync and trash settings the core keeps.
+/// The sync settings the core keeps.
 class SyncSettings {
   const SyncSettings({
     required this.enabled,
@@ -378,7 +345,6 @@ class SyncSettings {
     required this.chargingOnly,
     required this.folders,
     required this.base,
-    required this.trashDays,
   });
 
   factory SyncSettings.fromJson(Map<String, dynamic> j) => SyncSettings(
@@ -388,11 +354,9 @@ class SyncSettings {
     chargingOnly: _req(j, 'chargingOnly'),
     folders: _req<List>(j, 'folders').cast<String>(),
     base: _req(j, 'base'),
-    trashDays: _req<num>(j, 'trashDays').toInt(),
   );
 
   final bool enabled, videos, wifiOnly, chargingOnly;
   final List<String> folders;
   final String base;
-  final int trashDays;
 }
