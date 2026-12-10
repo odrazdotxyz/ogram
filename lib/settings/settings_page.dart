@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../core/core.dart';
+import '../phone/phone_library.dart';
 import '../services.dart';
 import '../theme/appearance.dart';
 import 'add_connection_page.dart';
 
-/// Settings: the connection and the appearance. Sync, Trash and the archive
-/// storage come with a later version.
+/// Settings: the connection, deleting, and the appearance. Sync and the
+/// archive storage come with a later version.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -14,14 +15,47 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage>
+    with WidgetsBindingObserver {
   Server? _server;
   bool _loaded = false;
+  MediaManagement _management = MediaManagement.unavailable;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back from Android's Media management page: read it again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _readManagement();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_loaded) _load();
+    if (!_loaded) {
+      _load();
+      _readManagement();
+    }
+  }
+
+  Future<void> _readManagement() async {
+    var m = MediaManagement.unavailable;
+    try {
+      m = await Services.of(context).phone.mediaManagement();
+    } catch (_) {
+      // as if Android 11
+    }
+    if (mounted) setState(() => _management = m);
   }
 
   Future<void> _load() async {
@@ -110,6 +144,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (mounted) _load();
               },
             ),
+          if (_management != MediaManagement.unavailable) ...[
+            header('Deleting'),
+            ListTile(
+              minTileHeight: 56,
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete without asking'),
+              subtitle: Text(
+                _management == MediaManagement.allowed
+                    ? 'Allowed'
+                    : 'Android asks before each delete',
+              ),
+              onTap: () => Services.of(context).phone.openMediaManagement(),
+            ),
+          ],
           header('Appearance'),
           ValueListenableBuilder<Appearance>(
             valueListenable: appearance,
@@ -134,7 +182,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              'Sync, Trash and the archive storage come in a later version.',
+              'Sync and the archive storage come in a later version.',
               style: TextStyle(color: t.colorScheme.onSurfaceVariant),
             ),
           ),

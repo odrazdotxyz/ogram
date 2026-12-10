@@ -8,6 +8,7 @@ import '../selection/selection_bars.dart';
 import '../services.dart';
 import '../shell/top_bar.dart';
 import '../theme/palette.dart';
+import 'allow_row.dart';
 import 'filter_sheet.dart';
 import 'photo_tile.dart';
 import '../viewer/viewer_page.dart';
@@ -131,7 +132,7 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
             child: CustomScrollView(
               slivers: [
                 if (denied)
-                  SliverToBoxAdapter(child: _AllowRow(onAllow: _allow)),
+                  SliverToBoxAdapter(child: AllowRow(onAllow: _allow)),
                 if (m.access == PhoneAccess.limited)
                   const SliverToBoxAdapter(
                     child: _Note(
@@ -326,34 +327,6 @@ class _Note extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Text(text)),
         ],
-      ),
-    );
-  }
-}
-
-class _AllowRow extends StatelessWidget {
-  const _AllowRow({required this.onAllow});
-
-  final VoidCallback onAllow;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Theme.of(context).extension<Palette>()!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Material(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(12),
-        child: ListTile(
-          minTileHeight: 56,
-          leading: Icon(Icons.photo_library_outlined, color: p.ink),
-          title: const Text('Allow access to your photos'),
-          subtitle: Text(
-            'To show this phone\'s pictures beside your server\'s',
-            style: TextStyle(color: p.muted),
-          ),
-          onTap: onAllow,
-        ),
       ),
     );
   }

@@ -296,7 +296,7 @@ void main() {
           core: base.core,
           phone: base.phone,
         );
-        await pumpApp(tester, services: st);
+        await pumpApp(tester, services: st, textScale: 2.0);
         await tester.longPress(tile(p1));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

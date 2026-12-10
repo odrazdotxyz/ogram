@@ -129,19 +129,19 @@ class _PhotoTileState extends State<PhotoTile> {
             Positioned(
               right: 4,
               bottom: 4,
-              child: _Badge(icon: badge.icon, palette: p),
+              child: TileBadge(icon: badge.icon, palette: p),
             ),
             if (video)
               Positioned(
                 left: 4,
                 bottom: 4,
-                child: _Badge(icon: Icons.play_arrow, palette: p),
+                child: TileBadge(icon: Icons.play_arrow, palette: p),
               ),
             if (e.favorite)
               Positioned(
                 right: 4,
                 top: 4,
-                child: _Badge(icon: Icons.star, palette: p),
+                child: TileBadge(icon: Icons.star, palette: p),
               ),
             if (widget.selected)
               Positioned(left: 4, top: 4, child: SelectedCheck(palette: p)),
@@ -169,8 +169,9 @@ class SelectedCheck extends StatelessWidget {
   );
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge({required this.icon, required this.palette});
+/// A small round mark on a tile: where it lives, a video, a favorite.
+class TileBadge extends StatelessWidget {
+  const TileBadge({super.key, required this.icon, required this.palette});
 
   final IconData icon;
   final Palette palette;

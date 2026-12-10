@@ -3,8 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/fake_core.dart';
 import 'package:ogram/core/models.dart';
 import 'package:ogram/phone/fake_phone_library.dart';
+import 'package:ogram/phone/phone_library.dart';
 import 'package:ogram/photos/photo_tile.dart';
 import 'package:ogram/services.dart';
+import 'package:ogram/trash/trash_page.dart';
 
 import '../helpers.dart';
 import '../photos/fixtures.dart';
@@ -179,4 +181,63 @@ void main() {
       handle.dispose();
     });
   }
+
+  testWidgets('the Trash card counts Android\'s trash and opens the page', (
+    tester,
+  ) async {
+    final s = libraryServices();
+    final phone = s.phone as FakePhoneLibrary;
+    phone.trashedList = [
+      for (final id in ['t1', 't2', 't3'])
+        TrashedAsset(
+          id: id,
+          name: '$id.jpg',
+          kind: Kind.image,
+          expires: DateTime.now().add(const Duration(days: 9)),
+        ),
+    ];
+    await openLibrary(tester, s);
+    expect(find.text('3 items'), findsOneWidget);
+    await tester.tap(find.text('Trash'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TrashPage), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('trash:t1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete forever'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('2 items'), findsOneWidget);
+  });
+
+  testWidgets('one item in the trash', (tester) async {
+    final s = libraryServices();
+    (s.phone as FakePhoneLibrary).trashedList = [
+      TrashedAsset(
+        id: 't1',
+        name: 't1.jpg',
+        kind: Kind.image,
+        expires: DateTime.now().add(const Duration(days: 9)),
+      ),
+    ];
+    await openLibrary(tester, s);
+    expect(find.text('1 item'), findsOneWidget);
+  });
+
+  testWidgets('without access the Trash card has no count', (tester) async {
+    final s = libraryServices();
+    final phone = s.phone as FakePhoneLibrary;
+    phone.accessValue = PhoneAccess.denied;
+    phone.trashedList = [
+      TrashedAsset(
+        id: 't1',
+        name: 't1.jpg',
+        kind: Kind.image,
+        expires: DateTime.now().add(const Duration(days: 9)),
+      ),
+    ];
+    await openLibrary(tester, s);
+    expect(find.text('Trash'), findsOneWidget);
+    expect(find.textContaining('item'), findsNothing);
+  });
 }
