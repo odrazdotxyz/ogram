@@ -91,6 +91,12 @@ abstract class PhoneLibrary {
   /// gone, a video, or cannot be decoded.
   Future<Uint8List?> picture(String id, {int edge = maxPictureEdge});
 
+  /// A video's first frame for the viewer, shown while its player starts: a
+  /// JPEG, upright, at most [edge] pixels on its longer side (decoded on the
+  /// phone's side; the phone's thumbnail will not do, it is a frame from the
+  /// middle); null when it is gone, a picture, or cannot be read.
+  Future<Uint8List?> firstFrame(String id, {required int edge});
+
   /// Opens the system's share sheet; false when the picture is gone or there
   /// is nothing to share from.
   Future<bool> share(String id);

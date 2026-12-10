@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -36,7 +37,7 @@ import org.json.JSONObject
  * which the core needs to match pictures by name and size), folders with
  * counts, thumbnails, export/release of a readable copy, and for the viewer a
  * picture's details, the picture itself (upright, at most [MAX_EDGE] pixels),
- * and the system's share sheet. The Images and
+ * a video's first frame, and the system's share sheet. The Images and
  * Video tables are queried (they honour a partial selection on Android 14).
  * An asset's id is its MediaStore id.
  */
@@ -44,7 +45,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     private val channel = MethodChannel(messenger, CHANNEL)
     private val workers = Executors.newFixedThreadPool(4)
 
-    // The viewer's pictures, one at a time, beside the grid's thumbnails.
+    // The viewer's pictures and first frames, one at a time, beside the grid's thumbnails.
     private val pictures = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val exports = File(context.cacheDir, "export")
@@ -126,11 +127,12 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                 }
                 return
             }
-            "picture" -> {
+            "picture", "frame" -> {
                 val id = call.argument<String>("id") ?: ""
                 val edge = call.argument<Int>("edge") ?: MAX_EDGE
+                val video = call.method == "frame"
                 pictures.execute {
-                    val v = try { picture(id, edge) } catch (_: Throwable) { null }
+                    val v = try { if (video) frame(id, edge) else picture(id, edge) } catch (_: Throwable) { null }
                     main.post { result.success(v) }
                 }
                 return
@@ -346,6 +348,55 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         return try {
             ByteArrayOutputStream().use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                out.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * A video's first frame for the viewer, shown while its player starts:
+     * upright, at most [edge] pixels on its longer side (never more than the
+     * video, nor [MAX_EDGE]), as a JPEG. The phone's thumbnail will not do:
+     * it is a frame from the middle. Null when it is gone, a picture, or
+     * cannot be read.
+     */
+    internal fun frame(id: String, edge: Int): ByteArray? {
+        val (uri, kind) = uriOf(id) ?: return null
+        if (kind != "video") return null
+        val most = edge.coerceIn(1, MAX_EDGE)
+        val r = MediaMetadataRetriever()
+        val bitmap = try {
+            r.setDataSource(context, uri)
+            val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            // The first frame is a sync frame: the closest one to 0 is it.
+            val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+            val b = if (maxOf(w, h) > most && Build.VERSION.SDK_INT >= 27) {
+                // Fits the box, keeping its shape, whichever way it is turned.
+                r.getScaledFrameAtTime(0, option, most, most)
+            } else {
+                r.getFrameAtTime(0, option)
+            } ?: return null
+            val f = scaleFor(b.width, b.height, most)
+            if (f < 1.0) {
+                val small = Bitmap.createScaledBitmap(
+                    b, maxOf(1, Math.round(b.width * f).toInt()), maxOf(1, Math.round(b.height * f).toInt()), true,
+                )
+                if (small != b) b.recycle()
+                small
+            } else {
+                b
+            }
+        } catch (_: Exception) {
+            return null
+        } finally {
+            r.release()
+        }
+        return try {
+            ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
                 out.toByteArray()
             }
         } finally {

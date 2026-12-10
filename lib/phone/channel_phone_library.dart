@@ -86,6 +86,10 @@ class ChannelPhoneLibrary implements PhoneLibrary {
       _channel.invokeMethod<Uint8List>('picture', {'id': id, 'edge': edge});
 
   @override
+  Future<Uint8List?> firstFrame(String id, {required int edge}) =>
+      _channel.invokeMethod<Uint8List>('frame', {'id': id, 'edge': edge});
+
+  @override
   Future<bool> share(String id) async =>
       await _channel.invokeMethod<bool>('share', {'id': id}) ?? false;
 }
