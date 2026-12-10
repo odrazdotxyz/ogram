@@ -4,7 +4,7 @@
 #   tool/build_core_android.sh && tool/emulator.sh start && tool/e2e_android.sh
 #   tool/e2e_android.sh screens   # a walk through the screens, screenshots into
 #                                 # SCREENSHOTS_DIR (default build/screenshots)
-# It puts one picture on the server only, two on the emulator's camera folder
+# It puts two pictures on the server only (the test deletes one), two on the emulator's camera folder
 # with a portrait photo (stored landscape, EXIF orientation 6) and a 3 s portrait
 # video (stored landscape, rotation 90); it needs ImageMagick, Pillow and ffmpeg,
 # grants the photo permission, runs integration_test/ and cleans up.
@@ -39,7 +39,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for n in phone-1:tomato phone-2:steelblue server:seagreen; do
+for n in phone-1:tomato phone-2:steelblue server:seagreen server-2:orchid; do
   magick -size 640x480 "xc:${n#*:}" -gravity center -pointsize 48 -annotate 0 "${n%%:*}" "$work/ogram-e2e-${n%%:*}.jpg"
 done
 # 640 x 480 pixels as stored, shown 480 x 640: EXIF orientation 6 (right-top).
@@ -64,7 +64,9 @@ done
 for d in Photos Photos/ogram; do
   curl -s -o /dev/null -u "$user:$ODRAZ_TEST_NEXTCLOUD_PASSWORD" -X MKCOL "$dav/$d" || true
 done
-curl -sf -o /dev/null -u "$user:$ODRAZ_TEST_NEXTCLOUD_PASSWORD" -T "$work/ogram-e2e-server.jpg" "$dav/Photos/ogram/ogram-e2e-server.jpg"
+for f in ogram-e2e-server.jpg ogram-e2e-server-2.jpg; do
+  curl -sf -o /dev/null -u "$user:$ODRAZ_TEST_NEXTCLOUD_PASSWORD" -T "$work/$f" "$dav/Photos/ogram/$f"
+done
 
 adb -s $dev reverse "tcp:$port" "tcp:$port" >/dev/null
 
@@ -104,6 +106,14 @@ if ! run "$mode"; then
   else
     exit 1
   fi
+fi
+
+if [ "$mode" = test ]; then
+  # The test deleted ogram-e2e-server-2.jpg from the Server view.
+  code=$(curl -s -o /dev/null -w '%{http_code}' -u "$user:$ODRAZ_TEST_NEXTCLOUD_PASSWORD" \
+    -X PROPFIND -H 'Depth: 0' "$dav/Photos/ogram/ogram-e2e-server-2.jpg")
+  echo "deleted from the server: PROPFIND answers $code"
+  [ "$code" = 404 ] || exit 1
 fi
 
 if [ "$mode" = screens ]; then
