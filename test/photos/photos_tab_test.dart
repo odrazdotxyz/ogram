@@ -9,6 +9,7 @@ import 'package:ogram/core/models.dart';
 import 'package:ogram/phone/fake_phone_library.dart';
 import 'package:ogram/phone/phone_library.dart';
 import 'package:ogram/photos/photo_tile.dart';
+import 'package:ogram/photos/timeline_model.dart';
 import 'package:ogram/services.dart';
 
 import '../helpers.dart';
@@ -115,6 +116,158 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 photo'), findsOneWidget);
     expect(find.byType(PhotoTile), findsOneWidget);
+  });
+
+  group('selection', () {
+    final p1 = phoneOnly('p1', t);
+    final p2 = phoneOnly('p2', t.subtract(const Duration(minutes: 1)));
+    final s1 = serverOnly('/s1.jpg', t.subtract(const Duration(minutes: 2)));
+    final r1 = archivedOnly('r1', t.subtract(const Duration(minutes: 3)));
+
+    Finder tile(TimelineEntry e) => find.byKey(ValueKey(PhotoTile.keyOf(e)));
+    Finder check(TimelineEntry e) =>
+        find.descendant(of: tile(e), matching: find.byIcon(Icons.check_circle));
+
+    Future<Services> open(WidgetTester tester) async {
+      final s = services(entries: [p1, p2, s1, r1]);
+      await pumpApp(tester, services: s);
+      return s;
+    }
+
+    testWidgets('a long-press starts a selection', (tester) async {
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      expect(check(p1), findsOneWidget);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byTooltip('Delete'), findsOneWidget);
+    });
+
+    testWidgets('a tap toggles while selecting, and opens nothing', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      await tester.tap(tile(p2));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.text('On this phone'), findsNothing); // no viewer
+      await tester.tap(tile(p1));
+      await tester.pumpAndSettle();
+      expect(check(p1), findsNothing);
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+
+    testWidgets('a selected tile has a check and nothing else', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      for (final type in [Opacity, ColorFiltered]) {
+        expect(
+          find.descendant(of: tile(p1), matching: find.byType(type)),
+          findsNothing,
+        );
+      }
+      final boxes = tester.widgetList<DecoratedBox>(
+        find.descendant(of: tile(p1), matching: find.byType(DecoratedBox)),
+      );
+      for (final b in boxes) {
+        final d = b.decoration;
+        expect(
+          d is BoxDecoration &&
+              d.shape == BoxShape.rectangle &&
+              d.border != null,
+          isFalse,
+        );
+      }
+      expect(find.bySemanticsLabel(RegExp('p1.jpg.*Selected')), findsOneWidget);
+      expect(check(p2), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('the close button ends the selection', (tester) async {
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Clear selection'));
+      await tester.pumpAndSettle();
+      expect(check(p1), findsNothing);
+      expect(find.byType(NavigationBar), findsOneWidget);
+    });
+
+    testWidgets('Android back ends the selection, not the app', (tester) async {
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(check(p1), findsNothing);
+      expect(find.byType(PhotoTile), findsWidgets);
+    });
+
+    testWidgets('changing the filter ends the selection', (tester) async {
+      await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      final s = Services.of(tester.element(find.byType(PhotoTile).first));
+      s.timeline.show = Show.phone;
+      await tester.pumpAndSettle();
+      expect(s.selection.active, isFalse);
+    });
+
+    testWidgets('a refresh drops selected pictures that are gone', (
+      tester,
+    ) async {
+      final s = await open(tester);
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      await tester.tap(tile(p2));
+      await tester.pumpAndSettle();
+      (s.core as FakeCore).timelineResult = Timeline(
+        entries: [p2, s1, r1],
+        partial: false,
+      );
+      await s.timeline.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      (s.core as FakeCore).timelineResult = Timeline(
+        entries: [s1, r1],
+        partial: false,
+      );
+      await s.timeline.refresh();
+      await tester.pumpAndSettle();
+      expect(s.selection.active, isFalse);
+      expect(find.byType(NavigationBar), findsOneWidget);
+    });
+
+    testWidgets('an archive-only tile cannot be selected', (tester) async {
+      final s = await open(tester);
+      await tester.longPress(tile(r1));
+      await tester.pumpAndSettle();
+      expect(s.selection.active, isFalse);
+    });
+
+    for (final a in themes) {
+      testWidgets('selecting in ${a.name}', (tester) async {
+        final base = services(entries: [p1, p2, s1]);
+        final st = Services.fake(
+          appearance: a,
+          core: base.core,
+          phone: base.phone,
+        );
+        await pumpApp(tester, services: st);
+        await tester.longPress(tile(p1));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final handle = tester.ensureSemantics();
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
+    }
   });
 
   testWidgets('offline: the phone\'s pictures and a banner', (tester) async {

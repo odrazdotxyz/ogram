@@ -8,6 +8,7 @@ import 'phone/fake_phone_library.dart';
 import 'phone/phone_library.dart';
 import 'photos/thumbnail_cache.dart';
 import 'photos/timeline_model.dart';
+import 'selection/selection.dart';
 import 'settings/browser.dart';
 import 'settings/nextcloud_poller.dart';
 import 'settings/pending_login.dart';
@@ -65,6 +66,10 @@ class Services {
 
   /// Thumbnails in memory.
   final ThumbnailCache thumbnails;
+
+  /// The Photos tab's selection (the Shell swaps its tab bar for the
+  /// selection bar while it is active).
+  final Selection selection = Selection();
 
   /// The Nextcloud browser login being polled, if any: one at a time.
   final ValueNotifier<NextcloudPoller?> nextcloudLogin = ValueNotifier(null);

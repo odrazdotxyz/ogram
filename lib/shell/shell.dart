@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../archive/archive_tab.dart';
 import '../library/library_tab.dart';
 import '../photos/photos_tab.dart';
+import '../selection/selection_bars.dart';
 import '../services.dart';
 import '../settings/errors.dart';
 import '../settings/folder_picker.dart';
@@ -111,6 +112,20 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
+    return ListenableBuilder(
+      listenable: s.selection,
+      builder: (context, _) => PopScope(
+        // Back ends a selection before it leaves anything.
+        canPop: !s.selection.active,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) s.selection.clear();
+        },
+        child: _scaffold(context, s),
+      ),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, Services s) {
     return Scaffold(
       body: Column(
         children: [
@@ -141,28 +156,33 @@ class _ShellState extends State<Shell> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.photo_outlined),
-            selectedIcon: Icon(Icons.photo),
-            label: 'Photos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.photo_library_outlined),
-            selectedIcon: Icon(Icons.photo_library),
-            label: 'Library',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2),
-            label: 'Archive',
-          ),
-        ],
-      ),
+      bottomNavigationBar: s.selection.active
+          ? SelectionBar(onDelete: () {})
+          : NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) {
+                s.selection.clear();
+                setState(() => _tab = i);
+              },
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.photo_outlined),
+                  selectedIcon: Icon(Icons.photo),
+                  label: 'Photos',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.photo_library_outlined),
+                  selectedIcon: Icon(Icons.photo_library),
+                  label: 'Library',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.inventory_2_outlined),
+                  selectedIcon: Icon(Icons.inventory_2),
+                  label: 'Archive',
+                ),
+              ],
+            ),
     );
   }
 }

@@ -13,8 +13,12 @@ import '../theme/palette.dart';
 class PhotoTile extends StatefulWidget {
   /// Keyed by its picture: a grid that reorders never hands one picture's
   /// state (and its thumbnail) to another.
-  PhotoTile({required this.entry, this.onTap})
-    : super(key: ValueKey(keyOf(entry)));
+  PhotoTile({
+    required this.entry,
+    this.onTap,
+    this.onLongPress,
+    this.selected = false,
+  }) : super(key: ValueKey(keyOf(entry)));
 
   /// The picture's identity, also its thumbnail cache key.
   static String keyOf(TimelineEntry e) {
@@ -25,8 +29,14 @@ class PhotoTile extends StatefulWidget {
 
   final TimelineEntry entry;
 
-  /// Opens the picture.
+  /// Opens the picture, or toggles it while selecting.
   final VoidCallback? onTap;
+
+  /// Selects it.
+  final VoidCallback? onLongPress;
+
+  /// Picked in a selection: a round check, and nothing else.
+  final bool selected;
 
   @override
   State<PhotoTile> createState() => _PhotoTileState();
@@ -88,13 +98,17 @@ class _PhotoTileState extends State<PhotoTile> {
     return Semantics(
       label:
           '$name, ${video ? 'Video, ' : ''}${badge.label}'
-          '${e.favorite ? ', Favorite' : ''}',
+          '${e.favorite ? ', Favorite' : ''}'
+          '${widget.selected ? ', Selected' : ''}',
       image: true,
       button: widget.onTap != null,
+      selected: widget.selected,
       onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -129,11 +143,30 @@ class _PhotoTileState extends State<PhotoTile> {
                 top: 4,
                 child: _Badge(icon: Icons.star, palette: p),
               ),
+            if (widget.selected)
+              Positioned(left: 4, top: 4, child: SelectedCheck(palette: p)),
           ],
         ),
       ),
     );
   }
+}
+
+/// The round check of a selected picture: the accent on a white ring, which
+/// reads on any picture.
+class SelectedCheck extends StatelessWidget {
+  const SelectedCheck({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      shape: BoxShape.circle,
+    ),
+    child: Icon(Icons.check_circle, size: 26, color: palette.accent),
+  );
 }
 
 class _Badge extends StatelessWidget {
