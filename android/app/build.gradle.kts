@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         applicationId = "xyz.odraz.ogram"
-        minSdk = 26 // Android 8, as the design says
+        minSdk = 30 // Android 11: the system's trash
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

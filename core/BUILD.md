@@ -15,7 +15,7 @@ cd core
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 export ANDROID_HOME=$HOME/Android/Sdk ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
 mkdir -p build
-gomobile bind -target=android -androidapi 26 -javapkg xyz.odraz.ogram.core -o build/ogramcore.aar ./mobile
+gomobile bind -target=android -androidapi 30 -javapkg xyz.odraz.ogram.core -o build/ogramcore.aar ./mobile
 ```
 
 The `.aar` holds `classes.jar` (package `xyz.odraz.ogram.core.mobile`: `Mobile.new_(...)` opens the core, as `new` is
@@ -46,7 +46,7 @@ Not run yet: iOS builds wait for the Mac.
 
 ## Minimum systems
 
-Android 8 (API 26) and iOS 15, as the design says.
+Android 11 (API 30), for the system's trash, and iOS 15.
 
 ## Decisions behind the bridge
 

@@ -13,6 +13,6 @@ cd "$root/core"
 GOBIN="$root/build/go-bin" go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 PATH="$root/build/go-bin:$PATH"
 mkdir -p "$root/android/app/libs"
-gomobile bind -target=android -androidapi 26 -javapkg xyz.odraz.ogram.core \
+gomobile bind -target=android -androidapi 30 -javapkg xyz.odraz.ogram.core \
   -o "$root/android/app/libs/ogramcore.aar" ./mobile
 echo "built android/app/libs/ogramcore.aar"

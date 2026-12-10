@@ -7,12 +7,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Environment
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -238,22 +234,10 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     }
 
     internal fun thumbnail(id: String, edge: Int): ByteArray? {
-        val (uri, kind) = uriOf(id) ?: return null
+        val (uri, _) = uriOf(id) ?: return null
         val size = edge.coerceIn(64, 1024)
         val bitmap: Bitmap = try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                context.contentResolver.loadThumbnail(uri, Size(size, size), null)
-            } else if (kind == "video") {
-                @Suppress("DEPRECATION")
-                MediaStore.Video.Thumbnails.getThumbnail(
-                    context.contentResolver, id.toLong(), MediaStore.Video.Thumbnails.MINI_KIND, null,
-                ) ?: return null
-            } else {
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Thumbnails.getThumbnail(
-                    context.contentResolver, id.toLong(), MediaStore.Images.Thumbnails.MINI_KIND, null,
-                ) ?: return null
-            }
+            context.contentResolver.loadThumbnail(uri, Size(size, size), null)
         } catch (_: Exception) {
             return null
         }
@@ -291,13 +275,12 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
      */
     internal fun details(id: String): String? {
         val (uri, kind) = uriOf(id) ?: return null
-        val folderCol = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
-        // Videos have an orientation column from Android 10 (a portrait recording is stored landscape).
-        val orientationCol = if (kind == "image" || Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.ORIENTATION else null
+        // A portrait recording is stored landscape, with its orientation.
         val cols = listOfNotNull(
-            MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.MIME_TYPE, folderCol,
+            MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.RELATIVE_PATH,
             if (kind == "video") MediaStore.Video.VideoColumns.DURATION else null,
-            orientationCol,
+            MediaStore.MediaColumns.ORIENTATION,
         ).toTypedArray()
         context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
             if (!c.moveToFirst()) return null
@@ -307,26 +290,18 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
             val out = JSONObject()
                 .put("uri", uri.toString())
                 .put("mime", c.getString(2) ?: "")
-                .put("folderPath", if (Build.VERSION.SDK_INT >= 29) folder.trimEnd('/') else folderOf(folder))
+                .put("folderPath", folder.trimEnd('/'))
             var next = 4
             if (kind == "video") {
                 if (!c.isNull(next)) out.put("durationMs", c.getLong(next))
                 next++
             }
-            if (orientationCol != null && c.getInt(next) % 180 == 90) {
+            if (c.getInt(next) % 180 == 90) {
                 w = h.also { h = w }
             }
             return out.put("width", w).put("height", h).toString()
         }
         return null
-    }
-
-    /** "DCIM/Camera" of a file path under the shared storage (before Android 10). */
-    private fun folderOf(path: String): String {
-        @Suppress("DEPRECATION")
-        val root = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
-        val dir = File(path).parent ?: return ""
-        return if (dir.startsWith(root)) dir.removePrefix(root) else File(dir).name
     }
 
     /**
@@ -341,7 +316,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         if (kind != "image") return null
         val most = edge.coerceIn(1, MAX_EDGE)
         val bitmap = try {
-            if (Build.VERSION.SDK_INT >= 28) decodeNew(uri, most) else decodeOld(uri, most)
+            decode(uri, most)
         } catch (_: Exception) {
             return null
         } ?: return null
@@ -373,7 +348,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             // The first frame is a sync frame: the closest one to 0 is it.
             val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            val b = if (maxOf(w, h) > most && Build.VERSION.SDK_INT >= 27) {
+            val b = if (maxOf(w, h) > most) {
                 // Fits the box, keeping its shape, whichever way it is turned.
                 r.getScaledFrameAtTime(0, option, most, most)
             } else {
@@ -406,8 +381,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
 
     private fun scaleFor(w: Int, h: Int, most: Int): Double = maxOf(w, h).let { if (it > most) most.toDouble() / it else 1.0 }
 
-    @androidx.annotation.RequiresApi(28)
-    private fun decodeNew(uri: Uri, most: Int): Bitmap {
+    private fun decode(uri: Uri, most: Int): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         // ImageDecoder applies the EXIF orientation; scaling both sides alike
         // keeps the longer one at [most] whichever way the picture is turned.
@@ -421,33 +395,6 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                 )
             }
         }
-    }
-
-    private fun decodeOld(uri: Uri, most: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= most) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        var b = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-        val f = scaleFor(b.width, b.height, most)
-        val m = Matrix()
-        if (f < 1.0) m.postScale(f.toFloat(), f.toFloat())
-        val orientation = context.contentResolver.openInputStream(uri)?.use {
-            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        } ?: ExifInterface.ORIENTATION_NORMAL
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
-        }
-        if (!m.isIdentity) {
-            val turned = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
-            if (turned != b) b.recycle()
-            b = turned
-        }
-        return b
     }
 
     /** The share intent for an asset (content queries: off the main thread); null when it is gone. */
