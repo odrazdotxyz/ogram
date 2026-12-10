@@ -132,6 +132,17 @@ class MediaTrashTest {
     }
 
     @Test
+    fun anotherAppsTrashedPictureIsCleanedUp() {
+        val p = ShellPicture(context).also { theirs = it }
+        val all = JSONArray(bridge.assets())
+        val id = (0 until all.length()).map { all.getJSONObject(it) }.first { it.getString("name") == p.name }.getString("id")
+        shell("content update --uri content://media/external/images/media/$id --bind is_trashed:i:1")
+        assertNotNull(trashedItem(id))
+        p.remove()
+        assertNull("still in the trash after remove(): ${bridge.trashed()}", trashedItem(id))
+    }
+
+    @Test
     fun trashRequestSkipsGoneIds() {
         val id = insertJpeg()
         assertNotNull(bridge.trashIntent(listOf(id, "999999999"), true))

@@ -27,8 +27,11 @@ class ShellPicture(context: Context) {
         scan()
     }
 
+    /** Removes it, also once trashed: Android then renames the file
+     * ".trashed-<time>-<name>". (No shell runs the command: the pattern goes
+     * to find as written.) */
     fun remove() {
-        shell("rm -f $path")
+        shell("find /sdcard/DCIM/Camera -name *$name -delete")
         scan()
     }
 
