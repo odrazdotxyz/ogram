@@ -109,6 +109,41 @@ void main() {
       findsOneWidget,
     );
 
+    // A server-only picture deleted from the Server view leaves the server
+    // (tool/e2e_android.sh checks it with a PROPFIND afterwards).
+    await tester.tap(find.text('All'));
+    await pumpUntil(tester, find.text('Server'));
+    await tester.tap(find.text('Server').last);
+    await pumpUntil(
+      tester,
+      find.bySemanticsLabel(RegExp('ogram-e2e-server-2.jpg, On the server')),
+    );
+    await tester.longPress(
+      find.bySemanticsLabel(RegExp('ogram-e2e-server-2.jpg, On the server')),
+    );
+    await pumpUntil(tester, find.text('1 selected'));
+    await tester.tap(find.byTooltip('Delete'));
+    await pumpUntil(tester, find.text('Move to trash'));
+    await tester.tap(find.text('Move to trash'));
+    await pumpUntil(tester, find.text("Moved to your server's trash"));
+    // Its note would cover the viewer's controls below.
+    await pumpUntilGone(tester, find.byType(SnackBar));
+    await pumpUntilGone(
+      tester,
+      find.bySemanticsLabel(RegExp('ogram-e2e-server-2.jpg')),
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('ogram-e2e-server.jpg, On the server')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Server').first);
+    await pumpUntil(tester, find.text('All'));
+    await tester.tap(find.text('All').last);
+    await pumpUntil(
+      tester,
+      find.bySemanticsLabel(RegExp('ogram-e2e-phone-2.jpg, On this phone')),
+    );
+
     // The viewer: a portrait photo opens upright, its Info says so; a video
     // plays from the phone.
     await tester.tap(
