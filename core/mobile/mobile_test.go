@@ -29,7 +29,6 @@ import (
 	"github.com/odrazdotxyz/ogram/core/library"
 	"github.com/odrazdotxyz/ogram/core/photo"
 	"github.com/odrazdotxyz/ogram/core/timeline"
-	"github.com/odrazdotxyz/ogram/core/trash"
 	"github.com/odrazdotxyz/ogram/core/vault"
 )
 
@@ -326,7 +325,6 @@ func TestJSONShapes(t *testing.T) {
 	golden(t, "server.json", mustJSON(t, encodeServer(connect.Server{Adapter: "nextcloud", URL: "https://cloud.example.org", Method: "app-password", DriveID: "personal", OwnerID: "alice", Config: map[string]string{"username": "alice"}})))
 	golden(t, "status.json", mustJSON(t, encodeStatus(index.Status{Started: t0, Ended: t0.Add(time.Minute), Uploaded: 2, Skipped: 1, Failed: 1, Left: 3, Stopped: "budget"})))
 	golden(t, "settings.json", mustJSON(t, autosync.Defaults()))
-	golden(t, "trash.json", mustJSON(t, encodeTrash([]trash.Item{{ID: "0123456789abcdef0123456789abcdef", Name: "IMG_1.jpg", Folder: "Camera", SHA256: "ab", Size: 10, Taken: t0, Deleted: t0.Add(time.Hour), Kind: photo.Image}})))
 	restoredAt := t0.Add(time.Hour)
 	recs := []archive.Record{{ID: "01J", SHA256: "ab", Size: 5, Mime: "image/jpeg", OriginalPath: "/Pictures/old.jpg", ModTime: t0, TakenAt: &t0, Width: 4, Height: 3, ArchivedAt: t0.Add(time.Hour),
 		Restored: &archive.Restored{Path: "/Pictures/old.jpg", Size: 5, ModTime: restoredAt}}}

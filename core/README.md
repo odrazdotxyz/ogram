@@ -38,8 +38,6 @@ can bind it into the app (package `mobile`).
 - `autosync` backs up new phone pictures in one run: newest first, within a time budget, stopping when offline or
   signed out, waiting longer after each failure of a picture (1 min up to 24 h). It never reads the media library:
   the app hands it an `AssetSource`.
-- `trash` is the app's own trash for phone pictures: a picture is copied and checked before the app may remove the
-  original; items are purged after the retention days (30 by default).
 - `errcode` names what went wrong with one short code for the app.
 - `app` holds the core's state (data folder, cache folder, SecretStore) and composes the packages above.
 - `mobile` is what gomobile binds for the app: plain types and JSON (`testdata/*.json` is the contract), every

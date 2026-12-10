@@ -29,7 +29,7 @@ import (
 
 const settingsFile = "settings.json"
 
-// Settings of automatic sync and of the trash. Folders empty means every
+// Settings of automatic sync. Folders empty means every
 // folder. WifiOnly and ChargingOnly are for the app's scheduler.
 type Settings struct {
 	Enabled      bool     `json:"enabled"`
@@ -38,12 +38,11 @@ type Settings struct {
 	ChargingOnly bool     `json:"chargingOnly"`
 	Folders      []string `json:"folders"`
 	Base         string   `json:"base"`
-	TrashDays    int      `json:"trashDays"`
 }
 
 // Defaults are the settings before the user changed any.
 func Defaults() Settings {
-	return Settings{WifiOnly: true, Folders: []string{}, Base: backup.DefaultBase, TrashDays: 30}
+	return Settings{WifiOnly: true, Folders: []string{}, Base: backup.DefaultBase}
 }
 
 // LoadSettings reads <dir>/settings.json; missing fields, a missing file and a
@@ -65,9 +64,6 @@ func LoadSettings(dir string) (Settings, error) {
 	}
 	if s.Folders == nil {
 		s.Folders = []string{}
-	}
-	if s.TrashDays < 1 {
-		s.TrashDays = 30
 	}
 	return s, nil
 }

@@ -302,18 +302,31 @@ func TestOneRunAtATime(t *testing.T) {
 	<-done
 }
 
+// A settings file from v0.1.0-dev.3 still has the app trash's retention.
+func TestSettingsWithTrashDaysStillLoad(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"enabled":false,"videos":true,"wifiOnly":true,"chargingOnly":false,"folders":[],"base":"/Photos/ogram","trashDays":30}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadSettings(dir)
+	if err != nil || !s.Videos || !s.WifiOnly || s.Base != "/Photos/ogram" {
+		t.Fatalf("old settings = %+v %v", s, err)
+	}
+}
+
 func TestSettingsDefaultsAndUnknownFields(t *testing.T) {
 	dir := t.TempDir()
 	s, err := LoadSettings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Enabled || s.Videos || !s.WifiOnly || s.ChargingOnly || len(s.Folders) != 0 || s.Base != "/Photos/ogram" || s.TrashDays != 30 {
+	if s.Enabled || s.Videos || !s.WifiOnly || s.ChargingOnly || len(s.Folders) != 0 || s.Base != "/Photos/ogram" {
 		t.Fatalf("defaults = %+v", s)
 	}
 	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"videos": true, "future": {"x": 1}}`), 0o600)
 	s, err = LoadSettings(dir)
-	if err != nil || !s.Videos || !s.WifiOnly || s.TrashDays != 30 {
+	if err != nil || !s.Videos || !s.WifiOnly {
 		t.Fatalf("partial file = %+v %v", s, err)
 	}
 	s.Enabled = true

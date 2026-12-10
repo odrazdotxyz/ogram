@@ -2,10 +2,10 @@
 
 The Odraz photo gallery for iOS and Android: your phone's pictures and the pictures on your own OpenCloud, Nextcloud
 or WebDAV server in one timeline, with backup to your server, archiving to your own S3 storage, favorites, folders
-and a trash. Nothing goes through a service of ours.
+and deleting to the phone's own trash. Nothing goes through a service of ours.
 
 **Status:** early. The Go core is written and tested (connections and sign-in, the timeline, backup and automatic
-sync, the archive, server operations, the phone trash, and the bridge). The Android app runs: the Photos timeline of
+sync, the archive, server operations, and the bridge). The Android app runs: the Photos timeline of
 the phone and the server together (with badges and the All / Phone / Server filter), the Library, connecting
 OpenCloud, Nextcloud or WebDAV and choosing the Photos folder, the Light, Dark and OLED themes, and the viewer for
 pictures and videos on the phone (swipe, zoom, video playback, Info, Share; read from the phone, never copied). Not
