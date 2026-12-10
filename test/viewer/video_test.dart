@@ -139,13 +139,24 @@ void main() {
     });
   }
 
+  testWidgets('a length the player and the phone nearly agree on is the '
+      "player's", (tester) async {
+    player.length = const Duration(seconds: 64, milliseconds: 500);
+    await open(tester, [v1]); // the phone says 65 s
+    expect(find.text('0:00 / 1:04'), findsOneWidget);
+  });
+
   // A player that cannot tell a video's length (a video without an index,
   // such as a fragmented MP4) reports zero, or less; Android's "unknown"
   // (C.TIME_UNSET, in milliseconds) wraps to 1 ms on its way to a Duration.
+  // A video whose track header is wrong gets a length far too short: 0.3 s
+  // for a 53 min video plays all of it, the time read 0:00 / 0:00 and the bar
+  // stayed at its start.
   for (final unknown in [
     Duration.zero,
     const Duration(milliseconds: -1),
     const Duration(milliseconds: 1),
+    const Duration(milliseconds: 300),
   ]) {
     group(
       'when the player cannot tell the length (${unknown.inMilliseconds} ms)',

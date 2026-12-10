@@ -44,6 +44,12 @@ class _VideoViewState extends State<VideoView> {
   /// Where the video last was before it ended, when it has no length.
   Duration _last = Duration.zero;
 
+  /// The player's length has been weighed against the phone's.
+  bool _lengthChecked = false;
+
+  /// The player's real position is being asked (it is past the length).
+  bool _askingPosition = false;
+
   /// A length the player really knows. Android's "unknown" (C.TIME_UNSET,
   /// near the smallest 64-bit number of milliseconds) wraps to 1 ms once
   /// made microseconds; no video is that short (a frame is some 30 ms).
@@ -51,6 +57,10 @@ class _VideoViewState extends State<VideoView> {
 
   /// Stands for the length when nobody knows it: longer than any video.
   static const _unknownLength = Duration(days: 365);
+
+  /// How much shorter than the phone's the player's length can be and still
+  /// be the player's: they differ by a few milliseconds on most videos.
+  static const _slack = Duration(seconds: 1);
 
   @override
   void didChangeDependencies() {
@@ -105,22 +115,37 @@ class _VideoViewState extends State<VideoView> {
     _playWhenReady = false;
     _noLength = false;
     _last = Duration.zero;
+    _lengthChecked = false;
+    _askingPosition = false;
     p?.removeListener(_changed);
     p?.dispose();
   }
 
   void _changed() {
     final p = _player;
-    if (p != null && p.value.isInitialized && !_knownLength(p.value.duration)) {
+    if (p != null && p.value.isInitialized && !_lengthChecked) {
+      _lengthChecked = true;
       // A player cannot tell the length of a video without an index (a
-      // fragmented MP4, say): zero, or less, or 1 ms on Android. The controller holds its
-      // position, its seeks and its replay at that length, so it is given
-      // the phone's length instead, or one longer than any video.
+      // fragmented MP4, say): zero, or less, or 1 ms on Android; and a video
+      // whose track header is wrong gets one far too short (0.3 s for 53
+      // min). The controller holds its position, its seeks and its replay at
+      // that length, so it is given the phone's length instead when that is
+      // longer, or one longer than any video when it is not known at all.
+      final own = p.value.duration;
       final phone = _details?.duration;
       final known = phone != null && phone > Duration.zero;
-      _noLength = !known;
-      p.value = p.value.copyWith(duration: known ? phone : _unknownLength);
-      return; // the change above calls back here
+      if (!_knownLength(own) || (known && phone > own + _slack)) {
+        _noLength = !known;
+        p.value = p.value.copyWith(duration: known ? phone : _unknownLength);
+        return; // the change above calls back here
+      }
+    }
+    if (p != null &&
+        !_noLength &&
+        !_askingPosition &&
+        p.value.isPlaying &&
+        p.value.position >= p.value.duration) {
+      _checkPastTheEnd(p);
     }
     if (_noLength && p != null && !p.value.isCompleted) {
       _last = p.value.position;
@@ -134,6 +159,29 @@ class _VideoViewState extends State<VideoView> {
       });
     }
     if (mounted) setState(() {});
+  }
+
+  /// Playing at the length: a video longer than both the player and the
+  /// phone say goes on past it, held there by the controller. The player's
+  /// own position tells; past the length, the time shows alone.
+  Future<void> _checkPastTheEnd(VideoPlayerController p) async {
+    _askingPosition = true;
+    final Duration? real;
+    try {
+      real = await p.position;
+    } catch (_) {
+      if (_player == p) _askingPosition = false;
+      return;
+    }
+    if (_player != p) return;
+    _askingPosition = false;
+    if (real == null || real <= p.value.duration + _slack) return;
+    _noLength = true;
+    p.value = p.value.copyWith(
+      duration: _unknownLength,
+      position: real,
+      isCompleted: false,
+    );
   }
 
   @override
