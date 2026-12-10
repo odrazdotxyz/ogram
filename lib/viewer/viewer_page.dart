@@ -113,7 +113,12 @@ class _ViewerPageState extends State<ViewerPage> {
   Widget _page(TimelineEntry e, int i) {
     final a = e.phone!;
     final Widget body = a.kind == Kind.video
-        ? VideoView(entry: e, active: i == _settled, showControls: _chrome)
+        ? VideoView(
+            entry: e,
+            active: i == _settled,
+            ahead: (i - _settled).abs() == 1,
+            showControls: _chrome,
+          )
         : PictureView(
             entry: e,
             active: i == _settled,

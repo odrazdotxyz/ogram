@@ -56,7 +56,8 @@ TimelineEntry phoneVideo(String id, DateTime t) => TimelineEntry(
 );
 
 /// Services whose timeline is [entries] and whose phone knows every phone
-/// copy among them (a picture: [png] as its picture; a video: [video]).
+/// copy among them (a picture: [png] as its picture; a video: [video], with
+/// [png] as its first frame).
 Services viewerServices(List<TimelineEntry> entries) {
   final core = FakeCore()
     ..timelineResult = Timeline(entries: entries, partial: false);
@@ -67,6 +68,7 @@ Services viewerServices(List<TimelineEntry> entries) {
     if (a == null) continue;
     if (a.kind == Kind.video) {
       phone.detailsById[a.id] = video(id: a.id);
+      phone.frames[a.id] = png;
     } else {
       phone.detailsById[a.id] = picture(id: a.id);
       phone.pictures[a.id] = png;

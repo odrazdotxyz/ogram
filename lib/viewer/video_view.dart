@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -6,20 +9,27 @@ import '../phone/phone_library.dart';
 import '../photos/photo_tile.dart';
 import '../services.dart';
 import 'format.dart';
-import 'picture_view.dart' show goneNote;
+import 'picture_view.dart' show goneNote, maxDecodeEdge;
 
 /// A phone video, played from where it is stored (its content URI), never
-/// copied. Only an [active] view (the page on screen) holds a player.
+/// copied. Only an [active] view (the page on screen) holds a player. Its
+/// first frame, read at the screen's size by the page on screen and the ones
+/// beside it ([ahead]), shows while the player starts and stays under it:
+/// the phone's thumbnail is a frame from the middle, and flashed.
 class VideoView extends StatefulWidget {
   const VideoView({
     super.key,
     required this.entry,
     required this.active,
+    this.ahead = false,
     this.showControls = true,
   });
 
   final TimelineEntry entry;
   final bool active;
+
+  /// Beside the page on screen: its first frame is read ahead.
+  final bool ahead;
 
   /// The controls hide with the viewer's top line.
   final bool showControls;
@@ -31,6 +41,20 @@ class VideoView extends StatefulWidget {
 class _VideoViewState extends State<VideoView> {
   PhoneDetails? _details;
   bool _loaded = false;
+
+  /// The first frame, once read; [_frameRead] once the read is over (the
+  /// grid's thumbnail shows when there is none).
+  MemoryImage? _frame;
+  bool _frameAsked = false;
+  bool _frameRead = false;
+
+  /// A page swiped past showed the grid's thumbnail before its frame was
+  /// asked for: it stays until the frame is there. One opened or beside the
+  /// page on screen shows nothing meanwhile.
+  bool _thumbUntilFrame = false;
+
+  /// The screen's longer side, in pixels.
+  int _screenEdge = maxDecodeEdge;
   bool _gone = false;
   VideoPlayerController? _player;
   bool _failed = false;
@@ -65,10 +89,36 @@ class _VideoViewState extends State<VideoView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    _screenEdge = (math.max(size.width, size.height) * ratio).ceil().clamp(
+      1,
+      maxDecodeEdge,
+    );
     if (!_loaded) {
       _loaded = true;
+      _thumbUntilFrame = !(widget.active || widget.ahead);
       _load(Services.of(context).phone);
     }
+    _maybeReadFrame();
+  }
+
+  void _maybeReadFrame() {
+    if (_frameAsked || !(widget.active || widget.ahead)) return;
+    _frameAsked = true;
+    _readFrame(Services.of(context).phone);
+  }
+
+  Future<void> _readFrame(PhoneLibrary phone) async {
+    Uint8List? b;
+    try {
+      b = await phone.firstFrame(widget.entry.phone!.id, edge: _screenEdge);
+    } catch (_) {} // the grid's thumbnail
+    if (!mounted) return;
+    setState(() {
+      _frame = b == null ? null : MemoryImage(b);
+      _frameRead = true;
+    });
   }
 
   Future<void> _load(PhoneLibrary phone) async {
@@ -91,6 +141,7 @@ class _VideoViewState extends State<VideoView> {
   @override
   void didUpdateWidget(VideoView old) {
     super.didUpdateWidget(old);
+    _maybeReadFrame();
     if (old.active != widget.active) _sync();
   }
 
@@ -187,6 +238,8 @@ class _VideoViewState extends State<VideoView> {
   @override
   void dispose() {
     _drop();
+    // A frame at the screen's size is large: it leaves the cache with the view.
+    _frame?.evict();
     super.dispose();
   }
 
@@ -221,9 +274,10 @@ class _VideoViewState extends State<VideoView> {
     }
     final p = _player;
     final ready = p != null && p.value.isInitialized;
-    final thumb = Services.of(
-      context,
-    ).thumbnails.peek(PhotoTile.keyOf(widget.entry));
+    final thumb = _frameRead || _thumbUntilFrame
+        ? Services.of(context).thumbnails.peek(PhotoTile.keyOf(widget.entry))
+        : null;
+    final frame = _frame;
     final Duration? length = _noLength
         ? null
         : ready
@@ -238,20 +292,31 @@ class _VideoViewState extends State<VideoView> {
     return Stack(
       fit: StackFit.expand,
       children: [
+        // Under the video, so no gap shows before its first picture.
         Center(
-          child: ready
-              ? AspectRatio(
-                  aspectRatio: p.value.aspectRatio,
-                  child: VideoPlayer(p),
+          child: frame != null
+              ? Image(
+                  image: frame,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  excludeFromSemantics: true,
                 )
               : thumb == null
               ? const SizedBox.shrink()
               : Image.memory(
                   thumb,
                   fit: BoxFit.contain,
+                  gaplessPlayback: true,
                   excludeFromSemantics: true,
                 ),
         ),
+        if (ready)
+          Center(
+            child: AspectRatio(
+              aspectRatio: p.value.aspectRatio,
+              child: VideoPlayer(p),
+            ),
+          ),
         if (_failed)
           const Center(
             child: Text(

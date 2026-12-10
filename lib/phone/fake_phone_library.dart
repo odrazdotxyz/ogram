@@ -32,9 +32,16 @@ class FakePhoneLibrary implements PhoneLibrary {
   /// When set, [picture] answers only once it completes.
   Completer<void>? holdPictures;
 
-  /// What [details], [picture] and [share] answer, by asset id.
+  /// When set, [firstFrame] answers only once it completes.
+  Completer<void>? holdFrames;
+
+  /// What [details], [picture], [firstFrame] and [share] answer, by asset id.
   Map<String, PhoneDetails> detailsById = {};
   Map<String, Uint8List> pictures = {};
+  Map<String, Uint8List> frames = {};
+
+  /// Every [firstFrame] call, as "id@edge".
+  final List<String> frameEdges = [];
 
   /// Ids whose [details] and [picture] throw (the phone could not be read).
   final Set<String> failing = {};
@@ -108,6 +115,15 @@ class FakePhoneLibrary implements PhoneLibrary {
     final p = pictures[id];
     // A fresh copy each time, as from the phone.
     return p == null ? null : Uint8List.fromList(p);
+  }
+
+  @override
+  Future<Uint8List?> firstFrame(String id, {required int edge}) async {
+    frameEdges.add('$id@$edge');
+    await holdFrames?.future;
+    if (failing.contains(id)) throw StateError('cannot read $id');
+    final f = frames[id];
+    return f == null ? null : Uint8List.fromList(f);
   }
 
   @override

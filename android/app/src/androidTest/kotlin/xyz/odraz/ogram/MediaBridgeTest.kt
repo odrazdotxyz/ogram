@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import io.flutter.plugin.common.BinaryMessenger
 import java.io.File
@@ -108,6 +109,26 @@ class MediaBridgeTest {
         return Pair(uri.lastPathSegment!!, bytes)
     }
 
+    /**
+     * A clip from the test's assets in Movies/ogramtest: red for its first
+     * second, then green (a thumbnail would show the green, from the middle).
+     */
+    private fun insertVideo(asset: String): String {
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { it.readBytes() }
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "ogram-test-${System.nanoTime()}.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ogramtest")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+        extra.add(uri)
+        return uri.lastPathSegment!!
+    }
+
     @After
     fun tearDown() {
         extra.forEach { context.contentResolver.delete(it, null, null) }
@@ -192,6 +213,30 @@ class MediaBridgeTest {
     fun pictureOfAGoneAssetIsNull() {
         assertNull(bridge.picture("999999999"))
         assertNull(bridge.details("999999999"))
+    }
+
+    @Test
+    fun frameIsTheVideosFirst() {
+        val jpeg = bridge.frame(insertVideo("red-then-green.mp4"), 1000)!!
+        assertEquals(Pair(320, 240), sides(jpeg))
+        val px = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size).getPixel(160, 120)
+        assertTrue("red: ${Integer.toHexString(px)}", Color.red(px) > 200 && Color.green(px) < 60)
+    }
+
+    @Test
+    fun frameAtTheScreensSize() {
+        assertEquals(Pair(160, 120), sides(bridge.frame(insertVideo("red-then-green.mp4"), 160)!!))
+    }
+
+    @Test
+    fun frameIsUpright() {
+        assertEquals(Pair(240, 320), sides(bridge.frame(insertVideo("red-then-green-turned.mp4"), 1000)!!))
+    }
+
+    @Test
+    fun frameOfAPictureOrAGoneVideoIsNull() {
+        assertNull(bridge.frame(inserted!!.lastPathSegment!!, 1000))
+        assertNull(bridge.frame("999999999", 1000))
     }
 
     @Test

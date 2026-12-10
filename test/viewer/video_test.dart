@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/models.dart';
 import 'package:ogram/phone/phone_library.dart';
+import 'package:ogram/photos/photo_tile.dart';
 import 'package:ogram/viewer/format.dart';
 import 'package:ogram/viewer/viewer_page.dart';
 import 'package:ogram/viewer/video_view.dart';
+import 'package:video_player/video_player.dart' show VideoPlayer;
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../helpers.dart';
@@ -24,6 +30,119 @@ void main() {
     await tester.tap(tileOf(all.first));
     await tester.pumpAndSettle();
   }
+
+  Finder shows(Uint8List bytes) => find.descendant(
+    of: find.byType(VideoView),
+    matching: find.byWidgetPredicate(
+      (w) => w is Image && listEquals(bytesOf(w), bytes),
+    ),
+  );
+
+  int screenEdge(WidgetTester tester) =>
+      tester.view.physicalSize.longestSide.ceil();
+
+  // The phone's thumbnail of a video is a frame from its middle: shown while
+  // the player starts, it flashed before the first frame took its place.
+  testWidgets("a video shows its first frame while its player starts, not "
+      "the grid's thumbnail", (tester) async {
+    player.holdLoading = true;
+    await open(tester, [v1]);
+    expect(shows(png), findsOneWidget);
+    expect(shows(thumbPng), findsNothing);
+  });
+
+  testWidgets('while the first frame is read, no thumbnail shows', (
+    tester,
+  ) async {
+    player.holdLoading = true;
+    final s = viewerServices([v1]);
+    final hold = Completer<void>();
+    fakePhone(s).holdFrames = hold;
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    expect(shows(thumbPng), findsNothing);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(shows(png), findsOneWidget);
+  });
+
+  testWidgets('the first frame stays under the video once it plays', (
+    tester,
+  ) async {
+    await open(tester, [v1]);
+    expect(find.byType(VideoPlayer), findsOneWidget);
+    expect(shows(png), findsOneWidget);
+  });
+
+  testWidgets('the first frame is read at the size of the screen', (
+    tester,
+  ) async {
+    final s = viewerServices([v1]);
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    expect(fakePhone(s).frameEdges, ['v1@${screenEdge(tester)}']);
+  });
+
+  testWidgets('the videos on either side read their first frame ahead', (
+    tester,
+  ) async {
+    final s = viewerServices([v1, v2, v3]);
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    final edge = screenEdge(tester);
+    expect(fakePhone(s).frameEdges.toSet(), {'v1@$edge', 'v2@$edge'});
+    expect(player.alive, 1); // only the page on screen has a player
+  });
+
+  testWidgets("a page swiped past keeps the grid's thumbnail until its "
+      'first frame is read', (tester) async {
+    final v4 = phoneVideo('v4', at(4));
+    final s = viewerServices([v1, v2, v3, v4]);
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    final hold = Completer<void>();
+    fakePhone(s).holdFrames = hold;
+    // v3 is built while v2 slides in, neither on screen nor beside it.
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    // Beside the page on screen: built, offstage.
+    Finder on(TimelineEntry e, Uint8List bytes) => find.descendant(
+      of: find.byKey(
+        ValueKey('page:${PhotoTile.keyOf(e)}'),
+        skipOffstage: false,
+      ),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is MemoryImage &&
+            listEquals(bytesOf(w), bytes),
+        skipOffstage: false,
+      ),
+      skipOffstage: false,
+    );
+    expect(fakePhone(s).frameEdges.last, startsWith('v3@'));
+    expect(on(v3, thumbPng), findsOneWidget);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(on(v3, png), findsOneWidget);
+    expect(on(v3, thumbPng), findsNothing);
+    await settlePlayers(tester);
+  });
+
+  testWidgets("a video whose first frame cannot be read shows the grid's "
+      'thumbnail', (tester) async {
+    player.holdLoading = true;
+    final s = viewerServices([v1]);
+    fakePhone(s).frames.remove('v1');
+    await pumpApp(tester, services: s);
+    await tester.tap(tileOf(v1));
+    await tester.pumpAndSettle();
+    expect(shows(thumbPng), findsOneWidget);
+  });
 
   test('durations', () {
     expect(formatDuration(const Duration(seconds: 65)), '1:05');
