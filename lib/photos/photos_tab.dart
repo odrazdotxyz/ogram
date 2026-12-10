@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../core/core.dart';
 import '../phone/phone_library.dart';
+import '../selection/selection.dart';
+import '../selection/selection_bars.dart';
 import '../services.dart';
 import '../shell/top_bar.dart';
 import '../theme/palette.dart';
@@ -58,13 +60,34 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_model == null) {
-      _model = Services.of(context).timeline;
+      final s = Services.of(context);
+      _selection = s.selection;
+      _model = s.timeline
+        ..loaded.addListener(_loaded)
+        ..addListener(_filterChanged);
+      _filter = (_model!.show, _model!.favoritesOnly);
       _model!.refresh();
     }
   }
 
+  Selection? _selection;
+  (Show, bool)? _filter;
+
+  /// What was selected and is gone (deleted elsewhere) is no longer.
+  void _loaded() => _selection!.keepOnly(_model!.all);
+
+  /// Another filter shows other pictures: the selection ends.
+  void _filterChanged() {
+    final now = (_model!.show, _model!.favoritesOnly);
+    if (now == _filter) return;
+    _filter = now;
+    _selection!.clear();
+  }
+
   @override
   void dispose() {
+    _model?.loaded.removeListener(_loaded);
+    _model?.removeListener(_filterChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -91,14 +114,17 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final m = _model!;
+    final sel = _selection!;
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, sel]),
       builder: (context, _) {
         final rows = _rowsNow(m);
         final denied =
             m.access == PhoneAccess.denied || m.access == PhoneAccess.blocked;
         return Scaffold(
-          appBar: TopBar(below: _FilterRow(model: m)),
+          appBar: sel.active
+              ? SelectionTopBar(count: sel.count, onClose: sel.clear)
+              : TopBar(below: _FilterRow(model: m)),
           body: RefreshIndicator(
             onRefresh: _refresh,
             child: CustomScrollView(
@@ -151,10 +177,15 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
                                 child: k < r.entries.length
                                     ? PhotoTile(
                                         entry: r.entries[k],
-                                        onTap: () => openViewer(context, [
-                                          for (final s in m.sections)
-                                            ...s.entries,
-                                        ], r.entries[k]),
+                                        selected: sel.contains(r.entries[k]),
+                                        onLongPress: () =>
+                                            sel.toggle(r.entries[k]),
+                                        onTap: sel.active
+                                            ? () => sel.toggle(r.entries[k])
+                                            : () => openViewer(context, [
+                                                for (final s in m.sections)
+                                                  ...s.entries,
+                                              ], r.entries[k]),
                                       )
                                     : const SizedBox.shrink(),
                               ),
