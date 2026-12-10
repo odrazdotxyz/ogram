@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/models.dart';
 import 'package:ogram/library/folder_page.dart';
+import 'package:ogram/phone/phone_library.dart';
 import 'package:ogram/photos/photos_tab.dart';
+import 'package:ogram/photos/timeline_model.dart';
 import 'package:ogram/viewer/picture_view.dart';
 import 'package:ogram/viewer/viewer_page.dart';
 
@@ -51,6 +53,88 @@ void main() {
     await tester.pumpAndSettle();
     expect(pageOf(p2), findsOneWidget);
     expect(pageOf(p1), findsNothing);
+  });
+
+  group('Delete', () {
+    testWidgets('a Delete action between Share and Info', (tester) async {
+      await pumpApp(tester, services: viewerServices(entries));
+      await open(tester, p2);
+      final share = tester.getCenter(find.byTooltip('Share'));
+      final delete = tester.getCenter(find.byTooltip('Delete'));
+      final info = tester.getCenter(find.byTooltip('Info'));
+      expect(share.dx < delete.dx && delete.dx < info.dx, isTrue);
+    });
+
+    testWidgets('deleting a middle picture shows the next', (tester) async {
+      final s = viewerServices(entries);
+      await pumpApp(tester, services: s);
+      await open(tester, p2);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(fakePhone(s).trashRequests, ['trash:p2']);
+      expect(find.byType(ViewerPage), findsOneWidget);
+      expect(pageOf(b1), findsOneWidget);
+      expect(pageOf(p2), findsNothing);
+    });
+
+    testWidgets('deleting the last picture closes the viewer', (tester) async {
+      final s = viewerServices([p1]);
+      await pumpApp(tester, services: s);
+      await open(tester, p1);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerPage), findsNothing);
+    });
+
+    testWidgets('deleting the end of the list shows the one before', (
+      tester,
+    ) async {
+      final s = viewerServices(entries);
+      await pumpApp(tester, services: s);
+      await open(tester, p3);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(pageOf(b1), findsOneWidget);
+    });
+
+    testWidgets('deleting only the server copy keeps the picture, on this '
+        'phone', (tester) async {
+      final s = viewerServices(entries);
+      await pumpApp(tester, services: s);
+      await open(tester, b1);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Server'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Move to trash'));
+      await tester.pumpAndSettle();
+      expect(fakeCore(s).deletedServer, ['/Photos/b1.jpg@e']);
+      expect(pageOf(b1), findsOneWidget);
+      expect(find.text('On this phone'), findsOneWidget);
+    });
+
+    testWidgets('a declined delete keeps the picture', (tester) async {
+      final s = viewerServices(entries);
+      fakePhone(s).answer = TrashAnswer.declined;
+      await pumpApp(tester, services: s);
+      await open(tester, p2);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(pageOf(p2), findsOneWidget);
+    });
+
+    testWidgets('in the Phone view a picture on both loses its phone copy '
+        'without a question', (tester) async {
+      final s = viewerServices(entries);
+      await pumpApp(tester, services: s);
+      s.timeline.show = Show.phone;
+      await tester.pumpAndSettle();
+      await open(tester, b1);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(fakePhone(s).trashRequests, ['trash:b1']);
+    });
   });
 
   testWidgets('tapping a server-only picture says it comes later', (

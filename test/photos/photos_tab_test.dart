@@ -250,6 +250,44 @@ void main() {
       expect(s.selection.active, isFalse);
     });
 
+    testWidgets('Delete in the Phone view trashes the selected phone copies', (
+      tester,
+    ) async {
+      final s = services(entries: [p1, p2, s1]);
+      (s.phone as FakePhoneLibrary).assetList = [p1.phone!, p2.phone!];
+      await pumpApp(tester, services: s);
+      s.timeline.show = Show.phone;
+      await tester.pumpAndSettle();
+      await tester.longPress(tile(p1));
+      await tester.pumpAndSettle();
+      await tester.tap(tile(p2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect((s.phone as FakePhoneLibrary).trashRequests, ['trash:p1,p2']);
+      expect(s.selection.active, isFalse);
+      expect(find.text('Moved 2 pictures to the trash'), findsOneWidget);
+    });
+
+    testWidgets("Delete in the Server view asks about the server's trash", (
+      tester,
+    ) async {
+      final s = await open(tester);
+      s.timeline.show = Show.server;
+      await tester.pumpAndSettle();
+      await tester.longPress(tile(s1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Move this picture to your server's trash?"),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Move to trash'));
+      await tester.pumpAndSettle();
+      expect((s.core as FakeCore).deletedServer, ['/s1.jpg@e']);
+    });
+
     for (final a in themes) {
       testWidgets('selecting in ${a.name}', (tester) async {
         final base = services(entries: [p1, p2, s1]);

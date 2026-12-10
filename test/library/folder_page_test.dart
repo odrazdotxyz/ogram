@@ -49,4 +49,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Camera'), findsOneWidget);
   });
+
+  final b1 = both('b1', '/Photos/b1.jpg', t);
+
+  testWidgets('a server folder deletes the server copy', (tester) async {
+    final s = await openFolder(tester, [
+      b1,
+    ], FolderPage.server(const Folder(name: 'Photos', path: '/Photos')));
+    (s.phone as FakePhoneLibrary).assetList = [b1.phone!];
+    await tester.longPress(find.byKey(ValueKey(PhotoTile.keyOf(b1))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to trash'));
+    await tester.pumpAndSettle();
+    expect((s.core as FakeCore).deletedServer, ['/Photos/b1.jpg@e']);
+    expect((s.phone as FakePhoneLibrary).trashRequests, isEmpty);
+    expect(find.text('1 selected'), findsNothing);
+  });
+
+  testWidgets('a phone folder deletes the phone copy', (tester) async {
+    final s = await openFolder(tester, [b1], FolderPage.phone('Camera'));
+    (s.phone as FakePhoneLibrary).assetList = [b1.phone!];
+    await tester.longPress(find.byKey(ValueKey(PhotoTile.keyOf(b1))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect((s.phone as FakePhoneLibrary).trashRequests, ['trash:b1']);
+    expect((s.core as FakeCore).deletedServer, isEmpty);
+  });
+
+  testWidgets('Favorites asks where a picture on both goes', (tester) async {
+    final fav = both('b2', '/Photos/b2.jpg', t, favorite: true);
+    await openFolder(tester, [fav], FolderPage.favorites());
+    await tester.longPress(find.byKey(ValueKey(PhotoTile.keyOf(fav))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete from where?'), findsOneWidget);
+  });
 }

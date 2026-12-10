@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/core.dart';
 import '../phone/phone_library.dart';
+import '../delete/delete_plan.dart';
 import '../selection/selection.dart';
 import '../selection/selection_bars.dart';
 import '../services.dart';
@@ -182,10 +183,15 @@ class _PhotosTabState extends State<PhotosTab> with WidgetsBindingObserver {
                                             sel.toggle(r.entries[k]),
                                         onTap: sel.active
                                             ? () => sel.toggle(r.entries[k])
-                                            : () => openViewer(context, [
-                                                for (final s in m.sections)
-                                                  ...s.entries,
-                                              ], r.entries[k]),
+                                            : () => openViewer(
+                                                context,
+                                                [
+                                                  for (final s in m.sections)
+                                                    ...s.entries,
+                                                ],
+                                                r.entries[k],
+                                                scope: scopeOf(m.show),
+                                              ),
                                       )
                                     : const SizedBox.shrink(),
                               ),
