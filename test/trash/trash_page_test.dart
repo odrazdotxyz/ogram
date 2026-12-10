@@ -63,6 +63,17 @@ void main() {
     );
   });
 
+  testWidgets('a screen reader hears what is left in words', (tester) async {
+    final handle = tester.ensureSemantics();
+    await openTrash(tester, [t1, t3]);
+    expect(find.bySemanticsLabel('t1.jpg, 30 days left'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('t3.jpg, Video, deleted for good today'),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
   testWidgets('empty, it says so', (tester) async {
     await openTrash(tester, []);
     expect(

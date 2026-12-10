@@ -247,7 +247,8 @@ class _TrashTileState extends State<_TrashTile> {
     final video = x.kind == Kind.video;
     return Semantics(
       label:
-          '${x.name}, ${video ? 'Video, ' : ''}${widget.left} left'
+          '${x.name}, ${video ? 'Video, ' : ''}'
+          '${widget.left == 'Today' ? 'deleted for good today' : '${widget.left} left'}'
           '${widget.selected ? ', Selected' : ''}',
       image: true,
       button: true,
