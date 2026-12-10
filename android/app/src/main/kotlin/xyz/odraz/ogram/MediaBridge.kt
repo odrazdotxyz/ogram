@@ -2,16 +2,19 @@ package xyz.odraz.ogram
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -47,6 +50,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     private val exports = File(context.cacheDir, "export")
     private var activity: Activity? = null
     private var pendingRequest: MethodChannel.Result? = null
+    private var pendingTrash: MethodChannel.Result? = null
 
     init {
         channel.setMethodCallHandler(this)
@@ -133,6 +137,26 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                 }
                 return
             }
+            "trash" -> {
+                val ids = call.argument<List<String>>("ids") ?: emptyList()
+                val value = call.argument<Boolean>("value") ?: true
+                request(result) { trashIntent(ids, value) }
+                return
+            }
+            "deleteForever" -> {
+                val ids = call.argument<List<String>>("ids") ?: emptyList()
+                request(result) { deleteIntent(ids) }
+                return
+            }
+            "openMediaManagement" -> {
+                try {
+                    openMediaManagement()
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("other", e.javaClass.simpleName, null)
+                }
+                return
+            }
             "openSettings" -> {
                 try {
                     openSettings()
@@ -153,6 +177,8 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
                     "export" -> export(call.argument<String>("id") ?: "")
                     "release" -> release(call.argument<String>("id") ?: "").let { null }
                     "details" -> details(call.argument<String>("id") ?: "")
+                    "trashed" -> if (access() == "denied") "[]" else trashed()
+                    "mediaManagement" -> mediaManagement()
                     else -> {
                         main.post { result.notImplemented() }
                         return@execute
@@ -379,6 +405,107 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
         }
     }
 
+    /**
+     * What is in Android's trash, as JSON: id, name, kind and when Android
+     * removes it for good (expires, RFC 3339 UTC), latest deletion first (the
+     * latest to expire). Trashed by any app the read access covers.
+     */
+    internal fun trashed(): String {
+        val out = mutableListOf<Pair<Long, JSONObject>>()
+        val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_EXPIRES)
+        val args = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY) }
+        for ((table, kind) in tables) {
+            context.contentResolver.query(table, cols, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val expires = c.getLong(2) // seconds
+                    out.add(
+                        Pair(
+                            expires,
+                            JSONObject()
+                                .put("id", c.getLong(0).toString())
+                                .put("name", c.getString(1) ?: "")
+                                .put("kind", kind)
+                                .put("expires", Instant.ofEpochSecond(expires).toString()),
+                        ),
+                    )
+                }
+            }
+        }
+        return JSONArray(out.sortedByDescending { it.first }.map { it.second }).toString()
+    }
+
+    /** The URIs of the ids still in MediaStore, trashed or not. */
+    private fun urisOf(ids: List<String>): List<Uri> = ids.mapNotNull { uriOf(it)?.first }
+
+    /** Android's request to trash ([value]) or restore the ids; null when none is left. */
+    internal fun trashIntent(ids: List<String>, value: Boolean): PendingIntent? =
+        urisOf(ids).takeIf { it.isNotEmpty() }?.let { MediaStore.createTrashRequest(context.contentResolver, it, value) }
+
+    /** Android's request to delete the ids for good; null when none is left. */
+    internal fun deleteIntent(ids: List<String>): PendingIntent? =
+        urisOf(ids).takeIf { it.isNotEmpty() }?.let { MediaStore.createDeleteRequest(context.contentResolver, it) }
+
+    /** Whether the user let the app trash and delete without Android's dialog (Android 12+). */
+    internal fun mediaManagement(): String = when {
+        Build.VERSION.SDK_INT < 31 -> "unavailable"
+        MediaStore.canManageMedia(context) -> "allowed"
+        else -> "notAllowed"
+    }
+
+    private fun openMediaManagement() {
+        val intent = Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        (activity ?: context).startActivity(intent)
+    }
+
+    /** Shows Android's dialog; false when it cannot (no activity). Tests replace it. */
+    internal var launcher: ((IntentSender) -> Boolean)? = null
+
+    private fun launch(sender: IntentSender): Boolean {
+        launcher?.let { return it(sender) }
+        val a = activity ?: return false
+        return try {
+            a.startIntentSenderForResult(sender, TRASH_CODE, null, 0, 0, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Runs a trash, restore or delete request: "done" once Android (or the
+     * user) allowed it, "declined" otherwise, "busy" while another one's
+     * dialog is open. Answers on the main thread.
+     */
+    private fun request(result: MethodChannel.Result, build: () -> PendingIntent?) {
+        if (pendingTrash != null) {
+            result.success("busy")
+            return
+        }
+        pendingTrash = result
+        workers.execute {
+            val pi = try { build() } catch (_: Throwable) { null }
+            main.post {
+                when {
+                    pi == null -> answerTrash("done") // nothing left to do
+                    !launch(pi.intentSender) -> answerTrash("declined")
+                }
+            }
+        }
+    }
+
+    private fun answerTrash(answer: String) {
+        val r = pendingTrash ?: return
+        pendingTrash = null
+        r.success(answer)
+    }
+
+    /** Called by MainActivity with the answer to Android's dialog. */
+    fun onActivityResult(requestCode: Int, resultCode: Int) {
+        if (requestCode != TRASH_CODE) return
+        answerTrash(if (resultCode == Activity.RESULT_OK) "done" else "declined")
+    }
+
     private fun scaleFor(w: Int, h: Int, most: Int): Double = maxOf(w, h).let { if (it > most) most.toDouble() / it else 1.0 }
 
     private fun decode(uri: Uri, most: Int): Bitmap {
@@ -428,6 +555,7 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
     companion object {
         const val CHANNEL = "xyz.odraz.ogram/media"
         const val REQUEST_CODE = 4810
+        const val TRASH_CODE = 4811
         const val MAX_EDGE = 4096
     }
 }

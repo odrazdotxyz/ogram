@@ -92,4 +92,41 @@ class ChannelPhoneLibrary implements PhoneLibrary {
   @override
   Future<bool> share(String id) async =>
       await _channel.invokeMethod<bool>('share', {'id': id}) ?? false;
+
+  Future<TrashAnswer> _ask(String method, Map<String, Object> args) async =>
+      TrashAnswer.parse(await _channel.invokeMethod<String>(method, args));
+
+  @override
+  Future<TrashAnswer> moveToTrash(List<String> ids) =>
+      _ask('trash', {'ids': ids, 'value': true});
+
+  @override
+  Future<TrashAnswer> restore(List<String> ids) =>
+      _ask('trash', {'ids': ids, 'value': false});
+
+  @override
+  Future<TrashAnswer> deleteForever(List<String> ids) =>
+      _ask('deleteForever', {'ids': ids});
+
+  @override
+  Future<List<TrashedAsset>> trashed() async {
+    if (!await _allowed) return const [];
+    final raw = await _channel.invokeMethod<String>('trashed') ?? '[]';
+    return [
+      for (final j in jsonDecode(raw) as List)
+        TrashedAsset.fromJson((j as Map).cast<String, dynamic>()),
+    ];
+  }
+
+  @override
+  Future<MediaManagement> mediaManagement() async =>
+      switch (await _channel.invokeMethod<String>('mediaManagement')) {
+        'allowed' => MediaManagement.allowed,
+        'notAllowed' => MediaManagement.notAllowed,
+        _ => MediaManagement.unavailable,
+      };
+
+  @override
+  Future<void> openMediaManagement() =>
+      _channel.invokeMethod<void>('openMediaManagement');
 }
