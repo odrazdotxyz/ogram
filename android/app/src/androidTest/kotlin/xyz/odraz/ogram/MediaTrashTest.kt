@@ -200,6 +200,16 @@ class MediaTrashTest {
     }
 
     @Test
+    fun aRequestAndroidRefusesToBuildIsDeclined() {
+        val a = Answer()
+        bridge.request(a) { throw SecurityException("not this one") }
+        assertEquals("declined", a.await())
+        val b = Answer()
+        bridge.onMethodCall(MethodCall("trash", mapOf("ids" to listOf("999999999"), "value" to true)), b)
+        assertEquals("not busy afterwards", "done", b.await())
+    }
+
+    @Test
     fun mediaManagementIsReported() {
         assertEquals("notAllowed", bridge.mediaManagement())
         shell("appops set ${context.packageName} MANAGE_MEDIA allow")

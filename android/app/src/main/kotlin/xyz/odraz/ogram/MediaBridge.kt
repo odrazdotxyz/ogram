@@ -477,17 +477,20 @@ class MediaBridge(private val context: Context, messenger: BinaryMessenger) : Me
      * user) allowed it, "declined" otherwise, "busy" while another one's
      * dialog is open. Answers on the main thread.
      */
-    private fun request(result: MethodChannel.Result, build: () -> PendingIntent?) {
+    internal fun request(result: MethodChannel.Result, build: () -> PendingIntent?) {
         if (pendingTrash != null) {
             result.success("busy")
             return
         }
         pendingTrash = result
         workers.execute {
-            val pi = try { build() } catch (_: Throwable) { null }
+            // null: nothing left to do; a throw: Android refused to ask.
+            val built = runCatching { build() }
             main.post {
+                val pi = built.getOrNull()
                 when {
-                    pi == null -> answerTrash("done") // nothing left to do
+                    built.isFailure -> answerTrash("declined")
+                    pi == null -> answerTrash("done")
                     !launch(pi.intentSender) -> answerTrash("declined")
                 }
             }
