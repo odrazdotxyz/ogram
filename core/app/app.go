@@ -1,5 +1,5 @@
 // Package app holds the core's state in one place: the data folder (index,
-// connections without secrets, settings, trash), the cache folder
+// connections without secrets, settings), the cache folder
 // (thumbnails, downloads) and the app's SecretStore. Its methods compose the
 // other packages; package mobile exposes them to the phone. It is safe for
 // concurrent use.
@@ -34,7 +34,6 @@ import (
 	"github.com/odrazdotxyz/ogram/core/serverops"
 	"github.com/odrazdotxyz/ogram/core/thumbs"
 	"github.com/odrazdotxyz/ogram/core/timeline"
-	"github.com/odrazdotxyz/ogram/core/trash"
 	"github.com/odrazdotxyz/ogram/core/vault"
 )
 
@@ -53,7 +52,6 @@ type App struct {
 	store       accounts.SecretStore
 	book        *connect.Book
 	ix          *index.Index
-	trash       *trash.Trash
 	thumbs      *thumbs.Cache
 
 	opening chan struct{} // one opening of the server at a time; waiting honours ctx
@@ -72,6 +70,9 @@ func Open(dataDir, cacheDir string, store accounts.SecretStore) (*App, error) {
 			return nil, err
 		}
 	}
+	// v0.1.0-dev.3's own trash folder, never used: deleted pictures now go
+	// to the phone's trash. One that holds anything is left alone.
+	os.Remove(filepath.Join(dataDir, "trash"))
 	ix, err := index.Open(filepath.Join(dataDir, "index.db"))
 	if err != nil {
 		return nil, err
@@ -79,9 +80,6 @@ func Open(dataDir, cacheDir string, store accounts.SecretStore) (*App, error) {
 	a := &App{data: dataDir, cache: cacheDir, store: store, ix: ix, opening: make(chan struct{}, 1)}
 	fail := func(err error) (*App, error) { ix.Close(); return nil, err }
 	if a.book, err = connect.Load(dataDir); err != nil {
-		return fail(err)
-	}
-	if a.trash, err = trash.Open(filepath.Join(dataDir, "trash")); err != nil {
 		return fail(err)
 	}
 	if a.thumbs, err = thumbs.Open(filepath.Join(cacheDir, "thumbs"), ThumbCacheSize); err != nil {
@@ -548,26 +546,6 @@ func (a *App) Rescan(ctx context.Context) (rebuilt, orphans int, err error) {
 		return 0, 0, err
 	}
 	return v.Rescan(ctx)
-}
-
-// The trash.
-
-func (a *App) TrashPut(ctx context.Context, p photo.Asset) (trash.Item, error) {
-	return a.trash.Put(ctx, p, time.Now())
-}
-func (a *App) TrashList() ([]trash.Item, error)    { return a.trash.List() }
-func (a *App) TrashPath(id string) (string, error) { return a.trash.Path(id) }
-func (a *App) TrashRemove(id string) error         { return a.trash.Remove(id) }
-func (a *App) TrashEmpty() error                   { return a.trash.Empty() }
-func (a *App) TrashSize() (int64, error)           { return a.trash.Size() }
-
-// PurgeTrash removes the items older than the settings' TrashDays.
-func (a *App) PurgeTrash(now time.Time) (int, error) {
-	s, err := autosync.LoadSettings(a.data)
-	if err != nil {
-		return 0, err
-	}
-	return a.trash.Purge(now, s.TrashDays)
 }
 
 // Sync.

@@ -618,65 +618,6 @@ func (c *Core) Rescan(op string) (out string, err error) {
 	return out, err
 }
 
-// The trash.
-
-// TrashPut copies a phone picture (asset JSON with path) into the trash;
-// remove the original only after it succeeded. Returns the item's JSON.
-func (c *Core) TrashPut(op, asset string) (out string, err error) {
-	err = c.run(op, func(ctx context.Context) error {
-		a, err := decodeAsset(asset)
-		if err != nil {
-			return err
-		}
-		it, err := c.app.TrashPut(ctx, a)
-		if err != nil {
-			return err
-		}
-		out, err = toJSON(encodeTrashItem(it))
-		return err
-	})
-	return out, err
-}
-
-// TrashList is the JSON array of the trash's items.
-func (c *Core) TrashList() (out string, err error) {
-	err = c.local(func() error {
-		items, err := c.app.TrashList()
-		if err != nil {
-			return err
-		}
-		out, err = toJSON(encodeTrash(items))
-		return err
-	})
-	return out, err
-}
-
-// TrashPath is the file of a trash item.
-func (c *Core) TrashPath(id string) (out string, err error) {
-	err = c.local(func() error { out, err = c.app.TrashPath(id); return err })
-	return out, err
-}
-
-// TrashRemove deletes a trash item for good.
-func (c *Core) TrashRemove(id string) error {
-	return c.local(func() error { return c.app.TrashRemove(id) })
-}
-
-// TrashEmpty empties the trash.
-func (c *Core) TrashEmpty() error { return c.local(c.app.TrashEmpty) }
-
-// TrashSize is the bytes the trash takes.
-func (c *Core) TrashSize() (out int64, err error) {
-	err = c.local(func() error { out, err = c.app.TrashSize(); return err })
-	return out, err
-}
-
-// PurgeTrash removes the items older than the settings' trashDays.
-func (c *Core) PurgeTrash() (out int, err error) {
-	err = c.local(func() error { out, err = c.app.PurgeTrash(time.Now()); return err })
-	return out, err
-}
-
 // Sync.
 
 // Settings is the settings' JSON.
@@ -707,9 +648,6 @@ func (c *Core) SetSettings(settings string) error {
 			return fmt.Errorf("mobile: %q cannot be the backup folder: %w", s.Base, odraz.ErrInvalidPath)
 		}
 		s.Base = base
-		if s.TrashDays < 1 {
-			return fmt.Errorf("mobile: the trash keeps pictures at least a day: %w", odraz.ErrInvalidPath)
-		}
 		return c.app.SetSettings(s)
 	})
 }

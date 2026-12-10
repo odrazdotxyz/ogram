@@ -13,7 +13,6 @@ import (
 	"github.com/odrazdotxyz/ogram/core/index"
 	"github.com/odrazdotxyz/ogram/core/photo"
 	"github.com/odrazdotxyz/ogram/core/timeline"
-	"github.com/odrazdotxyz/ogram/core/trash"
 )
 
 // The JSON contract with the app: camelCase names, times in RFC 3339 UTC ("" when
@@ -182,30 +181,6 @@ type statusJSON struct {
 func encodeStatus(s index.Status) statusJSON {
 	return statusJSON{Started: ts(s.Started), Ended: ts(s.Ended), Uploaded: s.Uploaded, Skipped: s.Skipped,
 		Failed: s.Failed, Left: s.Left, Stopped: s.Stopped}
-}
-
-type trashJSON struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Folder  string `json:"folder"`
-	SHA256  string `json:"sha256"`
-	Size    int64  `json:"size"`
-	Taken   string `json:"taken"`
-	Deleted string `json:"deleted"`
-	Kind    string `json:"kind"`
-}
-
-func encodeTrashItem(it trash.Item) trashJSON {
-	return trashJSON{ID: it.ID, Name: it.Name, Folder: it.Folder, SHA256: it.SHA256, Size: it.Size,
-		Taken: ts(it.Taken), Deleted: ts(it.Deleted), Kind: string(it.Kind)}
-}
-
-func encodeTrash(items []trash.Item) []trashJSON {
-	out := make([]trashJSON, 0, len(items))
-	for _, it := range items {
-		out = append(out, encodeTrashItem(it))
-	}
-	return out
 }
 
 type recordJSON struct {

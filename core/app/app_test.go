@@ -316,3 +316,36 @@ func TestListFoldersIsCapped(t *testing.T) {
 		t.Fatalf("folders = %+v %v", got, err)
 	}
 }
+
+// v0.1.0-dev.3 created data/trash, never used (nothing could be deleted then);
+// the trash is now the phone's own.
+func TestOpenRemovesTheOldEmptyTrashFolder(t *testing.T) {
+	data := t.TempDir()
+	if err := os.Mkdir(filepath.Join(data, "trash"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Open(data, t.TempDir(), accounts.NewMemoryStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := os.Stat(filepath.Join(data, "trash")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("data/trash: %v", err)
+	}
+}
+
+func TestOpenKeepsATrashFolderWithFiles(t *testing.T) {
+	data := t.TempDir()
+	item := filepath.Join(data, "trash", "0123456789abcdef0123456789abcdef")
+	if err := os.MkdirAll(item, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Open(data, t.TempDir(), accounts.NewMemoryStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := os.Stat(item); err != nil {
+		t.Fatalf("an item was removed: %v", err)
+	}
+}
