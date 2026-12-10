@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../archive/archive_tab.dart';
 import '../library/library_tab.dart';
 import '../photos/photos_tab.dart';
+import '../delete/delete_flow.dart';
+import '../delete/delete_plan.dart';
 import '../selection/selection_bars.dart';
 import '../services.dart';
 import '../settings/errors.dart';
@@ -125,6 +127,14 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// Deletes the selection as the Photos view shows it; it ends once
+  /// something went.
+  Future<void> _delete(Services s) async {
+    final picked = s.selection.pick(s.timeline.all);
+    final r = await deleteEntries(context, picked, scopeOf(s.timeline.show));
+    if (r.any) s.selection.clear();
+  }
+
   Widget _scaffold(BuildContext context, Services s) {
     return Scaffold(
       body: Column(
@@ -157,7 +167,7 @@ class _ShellState extends State<Shell> {
         ],
       ),
       bottomNavigationBar: s.selection.active
-          ? SelectionBar(onDelete: () {})
+          ? SelectionBar(onDelete: () => _delete(s))
           : NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) {

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/core.dart';
+import '../delete/delete_flow.dart';
+import '../delete/delete_plan.dart';
 import '../phone/phone_library.dart';
 import '../photos/photo_tile.dart';
 import '../services.dart';
@@ -21,8 +23,9 @@ String whereLabel(TimelineEntry e) =>
 Future<void> openViewer(
   BuildContext context,
   List<TimelineEntry> shown,
-  TimelineEntry tapped,
-) async {
+  TimelineEntry tapped, {
+  DeleteScope scope = DeleteScope.all,
+}) async {
   if (tapped.phone == null) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -43,7 +46,8 @@ Future<void> openViewer(
   }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => ViewerPage(entries: entries, initial: initial),
+      builder: (_) =>
+          ViewerPage(entries: entries, initial: initial, scope: scope),
     ),
   );
 }
@@ -51,10 +55,18 @@ Future<void> openViewer(
 /// The full-screen viewer over a fixed list of phone pictures: swipe for the
 /// next, a tap hides or shows the top line and the actions.
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.entries, required this.initial});
+  const ViewerPage({
+    super.key,
+    required this.entries,
+    required this.initial,
+    this.scope = DeleteScope.all,
+  });
 
   final List<TimelineEntry> entries;
   final int initial;
+
+  /// Which copy Delete removes: the view the viewer was opened from.
+  final DeleteScope scope;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -72,7 +84,9 @@ class _ViewerPageState extends State<ViewerPage> {
   bool _chrome = true;
   bool _zoomed = false;
 
-  TimelineEntry get _current => widget.entries[_index];
+  /// The pictures, less those deleted here.
+  late final List<TimelineEntry> _entries = [...widget.entries];
+  TimelineEntry get _current => _entries[_index];
   double _dragged = 0;
   bool _infoOpen = false;
 
@@ -88,6 +102,43 @@ class _ViewerPageState extends State<ViewerPage> {
       if (mounted) await showInfo(context, e, d);
     } finally {
       _infoOpen = false;
+    }
+  }
+
+  bool _deleting = false;
+
+  /// Deletes the picture shown. Gone from the phone: the next one shows
+  /// (the one before at the end), or the viewer closes after the last.
+  /// Only its server copy gone: it stays, on this phone.
+  Future<void> _delete() async {
+    if (_deleting) return;
+    _deleting = true;
+    try {
+      final e = _current;
+      final r = await deleteEntries(context, [e], widget.scope);
+      if (!mounted) return;
+      if (r.phoneGone.contains(e.phone!.id)) {
+        if (_entries.length == 1) {
+          Navigator.of(context).pop();
+          return;
+        }
+        setState(() {
+          _entries.removeAt(_index);
+          if (_index >= _entries.length) _index = _entries.length - 1;
+          _settled = _index;
+          _zoomed = false;
+        });
+        _pages.jumpToPage(_index);
+      } else if (e.server != null && r.serverGone.contains(e.server!.path)) {
+        setState(
+          () => _entries[_index] = TimelineEntry(
+            state: EntryState.phone,
+            phone: e.phone,
+          ),
+        );
+      }
+    } finally {
+      _deleting = false;
     }
   }
 
@@ -166,12 +217,12 @@ class _ViewerPageState extends State<ViewerPage> {
               physics: _zoomed
                   ? const NeverScrollableScrollPhysics()
                   : const PageScrollPhysics(),
-              itemCount: widget.entries.length,
+              itemCount: _entries.length,
               onPageChanged: (i) => setState(() {
                 _index = i;
                 _zoomed = false;
               }),
-              itemBuilder: (context, i) => _page(widget.entries[i], i),
+              itemBuilder: (context, i) => _page(_entries[i], i),
             ),
           ),
           if (_chrome)
@@ -182,6 +233,7 @@ class _ViewerPageState extends State<ViewerPage> {
               child: _TopLine(
                 label: whereLabel(_current),
                 onShare: _share,
+                onDelete: _delete,
                 onInfo: _info,
               ),
             ),
@@ -195,11 +247,12 @@ class _TopLine extends StatelessWidget {
   const _TopLine({
     required this.label,
     required this.onShare,
+    required this.onDelete,
     required this.onInfo,
   });
 
   final String label;
-  final VoidCallback onShare, onInfo;
+  final VoidCallback onShare, onDelete, onInfo;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -224,6 +277,11 @@ class _TopLine extends StatelessWidget {
             tooltip: 'Share',
             icon: const Icon(Icons.share_outlined, color: Colors.white),
             onPressed: onShare,
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline, color: Colors.white),
+            onPressed: onDelete,
           ),
           IconButton(
             tooltip: 'Info',

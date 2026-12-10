@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/core.dart';
+import '../delete/delete_flow.dart';
+import '../delete/delete_plan.dart';
 import '../photos/photo_tile.dart';
 import '../photos/timeline_model.dart';
 import '../selection/selection.dart';
@@ -11,23 +13,35 @@ import '../viewer/viewer_page.dart';
 /// A folder's pictures: a phone album, a server folder, or the favorites.
 /// A long-press selects, with the page's own selection and bar.
 class FolderPage extends StatefulWidget {
-  const FolderPage._({required this.title, required this.test});
+  const FolderPage._({
+    required this.title,
+    required this.test,
+    required this.scope,
+  });
 
   factory FolderPage.phone(String album) => FolderPage._(
     title: album,
+    scope: DeleteScope.phone,
     test: (e) => e.phone != null && e.phone!.folder == album,
   );
 
   factory FolderPage.server(Folder f) => FolderPage._(
     title: f.name,
+    scope: DeleteScope.server,
     test: (e) => e.server != null && e.server!.path.startsWith('${f.path}/'),
   );
 
-  factory FolderPage.favorites() =>
-      FolderPage._(title: 'Favorites', test: (e) => e.favorite);
+  factory FolderPage.favorites() => FolderPage._(
+    title: 'Favorites',
+    test: (e) => e.favorite,
+    scope: DeleteScope.all,
+  );
 
   final String title;
   final bool Function(TimelineEntry) test;
+
+  /// Which copy Delete removes here.
+  final DeleteScope scope;
 
   @override
   State<FolderPage> createState() => _FolderPageState();
@@ -52,6 +66,15 @@ class _FolderPageState extends State<FolderPage> {
     super.dispose();
   }
 
+  Future<void> _delete(List<TimelineEntry> shown) async {
+    final r = await deleteEntries(
+      context,
+      _selection.pick(shown),
+      widget.scope,
+    );
+    if (r.any && mounted) _selection.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     final timeline = _timeline!;
@@ -73,7 +96,7 @@ class _FolderPageState extends State<FolderPage> {
                 ? SelectionTopBar(count: sel.count, onClose: sel.clear)
                 : AppBar(title: Text(widget.title)),
             bottomNavigationBar: sel.active
-                ? SelectionBar(onDelete: () {})
+                ? SelectionBar(onDelete: () => _delete(entries))
                 : null,
             body: entries.isEmpty
                 ? const Center(child: Text('No pictures here'))
@@ -91,7 +114,12 @@ class _FolderPageState extends State<FolderPage> {
                       onLongPress: () => sel.toggle(entries[i]),
                       onTap: sel.active
                           ? () => sel.toggle(entries[i])
-                          : () => openViewer(context, entries, entries[i]),
+                          : () => openViewer(
+                              context,
+                              entries,
+                              entries[i],
+                              scope: widget.scope,
+                            ),
                     ),
                   ),
           ),

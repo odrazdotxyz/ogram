@@ -79,6 +79,8 @@ Services viewerServices(List<TimelineEntry> entries) {
 
 FakePhoneLibrary fakePhone(Services s) => s.phone as FakePhoneLibrary;
 
+FakeCore fakeCore(Services s) => s.core as FakeCore;
+
 Finder tileOf(TimelineEntry e) => find.byKey(ValueKey(PhotoTile.keyOf(e)));
 
 Finder pageOf(TimelineEntry e) =>
