@@ -24,8 +24,6 @@ class _LibraryTabState extends State<LibraryTab> {
   PhotosFolder? _photos;
   List<Folder> _serverFolders = const [];
   List<PhoneFolder> _phoneFolders = const [];
-  int _trash = 0;
-  int _trashDays = 30;
   TimelineModel? _timeline;
   int _generation = 0;
 
@@ -52,7 +50,6 @@ class _LibraryTabState extends State<LibraryTab> {
     final gen = ++_generation;
     final s = Services.of(context);
     var server = _server, photos = _photos, folders = _serverFolders;
-    var trash = _trash, days = _trashDays;
     try {
       final now = await s.core.server();
       var nowPhotos = now == null ? null : await s.core.photosFolder();
@@ -64,12 +61,6 @@ class _LibraryTabState extends State<LibraryTab> {
       folders = nowFolders;
     } on CoreException {
       // as it was; the Photos tab says when the server is not reachable
-    }
-    try {
-      trash = (await s.core.trashList()).length;
-      days = (await s.core.settings()).trashDays;
-    } on CoreException {
-      // the last counts
     }
     var phone = _phoneFolders;
     try {
@@ -83,8 +74,6 @@ class _LibraryTabState extends State<LibraryTab> {
       _photos = photos;
       _serverFolders = folders;
       _phoneFolders = phone;
-      _trash = trash;
-      _trashDays = days;
     });
   }
 
@@ -140,13 +129,8 @@ class _LibraryTabState extends State<LibraryTab> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: _Card(
-                      icon: Icons.delete_outline,
-                      title: 'Trash',
-                      subtitle:
-                          '${_trash == 1 ? '1 item' : '$_trash items'} · $_trashDays days',
-                    ),
+                  const Expanded(
+                    child: _Card(icon: Icons.delete_outline, title: 'Trash'),
                   ),
                 ],
               ),
@@ -210,12 +194,13 @@ class _Card extends StatelessWidget {
   const _Card({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     this.onTap,
   });
 
   final IconData icon;
-  final String title, subtitle;
+  final String title;
+  final String? subtitle;
   final VoidCallback? onTap;
 
   @override
@@ -243,7 +228,8 @@ class _Card extends StatelessWidget {
                   title,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                Text(subtitle, style: TextStyle(color: p.muted)),
+                if (subtitle != null)
+                  Text(subtitle!, style: TextStyle(color: p.muted)),
               ],
             ),
           ),

@@ -43,7 +43,10 @@ abstract class Core {
   Future<Uint8List> archiveThumbnail(String id);
   Future<String> mkdir(String parent, String name);
   Future<BackupResult> backup(Asset asset, {required String op});
-  Future<List<TrashItem>> trashList();
+
+  /// Moves a server file to the server's trash if it is still the version
+  /// the user saw ([etag]); a file changed since is kept (code "changed").
+  Future<void> deleteServer(String path, String etag, {required String op});
   Future<SyncSettings> settings();
   Future<void> cancel(String op);
 }

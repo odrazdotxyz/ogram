@@ -83,7 +83,7 @@ class CoreBridge(context: Context, messenger: BinaryMessenger) : MethodChannel.M
             "archiveThumbnail" -> core.archiveThumbnail(op, c.s("id"))
             "mkdir" -> core.mkdir(op, c.s("parent"), c.s("name"))
             "backup" -> core.backup(op, c.s("asset"), null)
-            "trashList" -> core.trashList()
+            "deleteServer" -> core.deleteServer(op, c.s("path"), c.s("etag")).let { null }
             "settings" -> core.settings()
             "cancel" -> core.cancel(c.s("op")).let { null }
             else -> throw NotImplementedError(c.method)
