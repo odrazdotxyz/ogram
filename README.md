@@ -12,6 +12,7 @@ pictures and videos on the phone (swipe, zoom, video playback, Info, Share; read
 yet: opening pictures that are only on the server, favorites and moving from the viewer, selection, delete and the
 trash, the Archive tab, Settings' Sync, background sync, and iOS builds.
 
+- Needs Android 11 or later (deleted pictures go to Android's own trash, which came with 11).
 - Design: `specs/2026-12-02-ogram-design.md` in the (private) planning repository.
 - The Go core runs on the phone and builds on [odraz-go-sdk](https://github.com/odrazdotxyz/odraz-go-sdk) and
   [archive-companion](https://github.com/odrazdotxyz/archive-companion); the app is Flutter.

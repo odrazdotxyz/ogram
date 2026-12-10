@@ -24,7 +24,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -81,8 +80,6 @@ class MediaBridgeTest {
 
     /** A [w] × [h] JPEG in Pictures/ogramtest, with an EXIF orientation when [orientation] is set. */
     private fun insertJpeg(w: Int, h: Int, orientation: Int? = null): Pair<String, ByteArray> {
-        // RELATIVE_PATH and IS_PENDING exist from Android 10: older systems skip these tests.
-        assumeTrue(Build.VERSION.SDK_INT >= 29)
         val tmp = File.createTempFile("ogram", ".jpg", context.cacheDir)
         tmp.outputStream().use { out ->
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
@@ -114,7 +111,6 @@ class MediaBridgeTest {
      * second, then green (a thumbnail would show the green, from the middle).
      */
     private fun insertVideo(asset: String): String {
-        assumeTrue(Build.VERSION.SDK_INT >= 29)
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { it.readBytes() }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "ogram-test-${System.nanoTime()}.mp4")
