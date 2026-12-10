@@ -19,6 +19,13 @@ class MainActivity : FlutterActivity() {
         media?.onPermissionResult(requestCode)
     }
 
+    @Deprecated("Android's trash and delete requests answer here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        media?.onActivityResult(requestCode, resultCode)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         media?.attach(null)
         media?.close()

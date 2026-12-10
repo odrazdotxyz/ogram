@@ -149,4 +149,92 @@ void main() {
       {'id': '7'},
     ]);
   });
+
+  test('the trashed list parses', () async {
+    answer(
+      (c) => switch (c.method) {
+        'access' => 'granted',
+        'trashed' =>
+          '[{"id":"7","name":"IMG_7.jpg","kind":"image","expires":"2027-01-09T10:00:00Z"},'
+              '{"id":"8","name":"clip.mp4","kind":"video","expires":"2027-01-01T00:00:00Z"}]',
+        _ => null,
+      },
+    );
+    final t = await ChannelPhoneLibrary().trashed();
+    expect(t.map((x) => x.id), ['7', '8']);
+    expect(t[0].name, 'IMG_7.jpg');
+    expect(t[0].expires, DateTime.utc(2027, 1, 9, 10));
+    expect(t[1].kind, Kind.video);
+  });
+
+  test('without access the trash is not asked for', () async {
+    answer((c) => c.method == 'access' ? 'denied' : '[]');
+    expect(await ChannelPhoneLibrary().trashed(), isEmpty);
+    expect(calls.map((c) => c.method), ['access']);
+  });
+
+  test("Android's answers: done, declined, busy", () async {
+    var next = 'done';
+    answer((_) => next);
+    final phone = ChannelPhoneLibrary();
+    expect(await phone.moveToTrash(['1', '2']), TrashAnswer.done);
+    expect(calls.last.method, 'trash');
+    expect(calls.last.arguments, {
+      'ids': ['1', '2'],
+      'value': true,
+    });
+    next = 'busy';
+    expect(await phone.restore(['1']), TrashAnswer.busy);
+    expect(calls.last.arguments, {
+      'ids': ['1'],
+      'value': false,
+    });
+    next = 'whatever';
+    expect(await phone.deleteForever(['1']), TrashAnswer.declined);
+    expect(calls.last.method, 'deleteForever');
+    expect(calls.last.arguments, {
+      'ids': ['1'],
+    });
+  });
+
+  test('Media management: allowed, not allowed, unavailable', () async {
+    var next = 'unavailable';
+    answer((_) => next);
+    final phone = ChannelPhoneLibrary();
+    expect(await phone.mediaManagement(), MediaManagement.unavailable);
+    next = 'allowed';
+    expect(await phone.mediaManagement(), MediaManagement.allowed);
+    next = 'notAllowed';
+    expect(await phone.mediaManagement(), MediaManagement.notAllowed);
+    await phone.openMediaManagement();
+    expect(calls.last.method, 'openMediaManagement');
+  });
+
+  test('the fake trashes, restores and deletes for good', () async {
+    final a = Asset(
+      id: '1',
+      name: 'a.jpg',
+      folder: 'Camera',
+      size: 1,
+      taken: DateTime.utc(2026),
+      kind: Kind.image,
+    );
+    final phone = FakePhoneLibrary(assets: [a]);
+    expect(await phone.moveToTrash(['1']), TrashAnswer.done);
+    expect(await phone.assets(), isEmpty);
+    expect((await phone.trashed()).single.id, '1');
+    await phone.restore(['1']);
+    expect((await phone.assets()).single.id, '1');
+    await phone.moveToTrash(['1']);
+    await phone.deleteForever(['1']);
+    expect(await phone.trashed(), isEmpty);
+    expect(phone.trashRequests, [
+      'trash:1',
+      'restore:1',
+      'trash:1',
+      'delete:1',
+    ]);
+    phone.answer = TrashAnswer.declined;
+    expect(await phone.moveToTrash(['9']), TrashAnswer.declined);
+  });
 }

@@ -126,6 +126,85 @@ class FakePhoneLibrary implements PhoneLibrary {
     return f == null ? null : Uint8List.fromList(f);
   }
 
+  /// Android's trash; what [moveToTrash] answers; every request as
+  /// "trash:a,b", "restore:a" or "delete:a".
+  List<TrashedAsset> trashedList = [];
+  TrashAnswer answer = TrashAnswer.done;
+  final List<String> trashRequests = [];
+
+  /// When set, requests answer only once it completes; one asked meanwhile
+  /// is busy, as Android's dialog is still open.
+  Completer<void>? holdRequests;
+  bool _asking = false;
+  MediaManagement management = MediaManagement.notAllowed;
+  int managementOpened = 0;
+
+  Future<TrashAnswer> _request(String what, List<String> ids) async {
+    if (_asking) return TrashAnswer.busy;
+    _asking = true;
+    try {
+      trashRequests.add('$what:${ids.join(',')}');
+      await holdRequests?.future;
+      return answer;
+    } finally {
+      _asking = false;
+    }
+  }
+
+  @override
+  Future<TrashAnswer> moveToTrash(List<String> ids) async {
+    final a = await _request('trash', ids);
+    if (a != TrashAnswer.done) return a;
+    final gone = assetList.where((x) => ids.contains(x.id)).toList();
+    assetList = [...assetList.where((x) => !ids.contains(x.id))];
+    trashedList = [
+      for (final x in gone)
+        TrashedAsset(
+          id: x.id,
+          name: x.name,
+          kind: x.kind,
+          expires: DateTime.now().add(const Duration(days: 30)),
+        ),
+      ...trashedList,
+    ];
+    _trashedAssets.addAll({for (final x in gone) x.id: x});
+    return a;
+  }
+
+  final Map<String, Asset> _trashedAssets = {};
+
+  @override
+  Future<TrashAnswer> restore(List<String> ids) async {
+    final a = await _request('restore', ids);
+    if (a != TrashAnswer.done) return a;
+    trashedList = [...trashedList.where((x) => !ids.contains(x.id))];
+    assetList = [
+      ...assetList,
+      for (final id in ids) ?_trashedAssets.remove(id),
+    ];
+    return a;
+  }
+
+  @override
+  Future<TrashAnswer> deleteForever(List<String> ids) async {
+    final a = await _request('delete', ids);
+    if (a != TrashAnswer.done) return a;
+    trashedList = [...trashedList.where((x) => !ids.contains(x.id))];
+    assetList = [...assetList.where((x) => !ids.contains(x.id))];
+    ids.forEach(_trashedAssets.remove);
+    return a;
+  }
+
+  @override
+  Future<List<TrashedAsset>> trashed() async =>
+      _allowed ? trashedList : const [];
+
+  @override
+  Future<MediaManagement> mediaManagement() async => management;
+
+  @override
+  Future<void> openMediaManagement() async => managementOpened++;
+
   @override
   Future<bool> share(String id) async {
     shared.add(id);

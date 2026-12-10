@@ -55,6 +55,47 @@ class PhoneDetails {
   final Duration? duration;
 }
 
+/// What Android answered a trash, restore or delete request. [busy]:
+/// another request's dialog is still open, nothing was done.
+enum TrashAnswer {
+  done,
+  declined,
+  busy;
+
+  static TrashAnswer parse(String? s) => switch (s) {
+    'done' => done,
+    'busy' => busy,
+    _ => declined,
+  };
+}
+
+/// A picture or video in Android's trash.
+class TrashedAsset {
+  const TrashedAsset({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.expires,
+  });
+
+  factory TrashedAsset.fromJson(Map<String, dynamic> j) => TrashedAsset(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    kind: Kind.parse(j['kind'] as String),
+    expires: DateTime.parse(j['expires'] as String),
+  );
+
+  final String id, name;
+  final Kind kind;
+
+  /// When Android removes it for good.
+  final DateTime expires;
+}
+
+/// Whether the app may trash and delete without Android's dialog
+/// ("Media management"). [unavailable]: Android 11 has no such permission.
+enum MediaManagement { allowed, notAllowed, unavailable }
+
 /// The phone's media library. Without access it has no pictures and no
 /// folders; it never throws for that.
 abstract class PhoneLibrary {
@@ -100,6 +141,24 @@ abstract class PhoneLibrary {
   /// Opens the system's share sheet; false when the picture is gone or there
   /// is nothing to share from.
   Future<bool> share(String id);
+
+  /// Moves the pictures to Android's trash, after one dialog for all of them
+  /// (none with Media management). Ids no longer on the phone are skipped.
+  Future<TrashAnswer> moveToTrash(List<String> ids);
+
+  /// Puts trashed pictures back where they were.
+  Future<TrashAnswer> restore(List<String> ids);
+
+  /// Deletes trashed (or other) pictures for good.
+  Future<TrashAnswer> deleteForever(List<String> ids);
+
+  /// What is in Android's trash, latest deletion first; empty without access.
+  Future<List<TrashedAsset>> trashed();
+
+  Future<MediaManagement> mediaManagement();
+
+  /// Opens Android's page where Media management is allowed.
+  Future<void> openMediaManagement();
 }
 
 /// One row per name (two albums of the same name are counted together, as
