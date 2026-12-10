@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogram/core/fake_core.dart';
 import 'package:ogram/core/models.dart';
+import 'package:ogram/phone/fake_phone_library.dart';
+import 'package:ogram/phone/phone_library.dart';
 import 'package:ogram/services.dart';
 import 'package:ogram/settings/add_connection_page.dart';
 import 'package:ogram/settings/browser.dart';
@@ -319,6 +321,58 @@ void main() {
       Theme.of(tester.element(find.text('OLED'))).scaffoldBackgroundColor,
       const Color(0xFF000000),
     );
+  });
+
+  group('Delete without asking', () {
+    Future<FakePhoneLibrary> openSettings(
+      WidgetTester tester,
+      MediaManagement m,
+    ) async {
+      final phone = FakePhoneLibrary()..management = m;
+      await pumpApp(tester, services: Services.fake(phone: phone));
+      await tester.tap(find.byTooltip('Settings').first);
+      await tester.pumpAndSettle();
+      return phone;
+    }
+
+    testWidgets('not allowed: Android asks; a tap opens its page', (
+      tester,
+    ) async {
+      final phone = await openSettings(tester, MediaManagement.notAllowed);
+      expect(find.text('Delete without asking'), findsOneWidget);
+      expect(find.text('Android asks before each delete'), findsOneWidget);
+      await tester.tap(find.text('Delete without asking'));
+      await tester.pumpAndSettle();
+      expect(phone.managementOpened, 1);
+    });
+
+    testWidgets('allowed', (tester) async {
+      await openSettings(tester, MediaManagement.allowed);
+      expect(find.text('Allowed'), findsOneWidget);
+    });
+
+    testWidgets('Android 11 has no such row', (tester) async {
+      await openSettings(tester, MediaManagement.unavailable);
+      expect(find.text('Delete without asking'), findsNothing);
+    });
+
+    testWidgets('it reads again when the app comes back', (tester) async {
+      final phone = await openSettings(tester, MediaManagement.notAllowed);
+      phone.management = MediaManagement.allowed;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Allowed'), findsOneWidget);
+    });
+
+    testWidgets('the note no longer names the trash', (tester) async {
+      await openSettings(tester, MediaManagement.notAllowed);
+      await tester.scrollUntilVisible(
+        find.text('Sync and the archive storage come in a later version.'),
+        200,
+      );
+      expect(find.textContaining('Trash'), findsNothing);
+    });
   });
 
   testWidgets('a password is never kept in the preferences', (tester) async {

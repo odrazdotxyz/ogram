@@ -7,6 +7,7 @@ import '../services.dart';
 import '../settings/add_connection_page.dart';
 import '../shell/top_bar.dart';
 import '../theme/palette.dart';
+import '../trash/trash_page.dart';
 import 'folder_page.dart';
 import 'new_folder_dialog.dart';
 
@@ -24,6 +25,9 @@ class _LibraryTabState extends State<LibraryTab> {
   PhotosFolder? _photos;
   List<Folder> _serverFolders = const [];
   List<PhoneFolder> _phoneFolders = const [];
+
+  /// What is in Android's trash; null without access.
+  int? _trashCount;
   TimelineModel? _timeline;
   int _generation = 0;
 
@@ -68,12 +72,22 @@ class _LibraryTabState extends State<LibraryTab> {
     } catch (_) {
       // as it was
     }
+    var trash = _trashCount;
+    try {
+      final a = await s.phone.access();
+      trash = a == PhoneAccess.granted || a == PhoneAccess.limited
+          ? (await s.phone.trashed()).length
+          : null;
+    } catch (_) {
+      // as it was
+    }
     if (!mounted || gen != _generation) return;
     setState(() {
       _server = server;
       _photos = photos;
       _serverFolders = folders;
       _phoneFolders = phone;
+      _trashCount = trash;
     });
   }
 
@@ -129,8 +143,20 @@ class _LibraryTabState extends State<LibraryTab> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
-                    child: _Card(icon: Icons.delete_outline, title: 'Trash'),
+                  Expanded(
+                    child: _Card(
+                      icon: Icons.delete_outline,
+                      title: 'Trash',
+                      subtitle: switch (_trashCount) {
+                        null => null,
+                        1 => '1 item',
+                        final n => '$n items',
+                      },
+                      onTap: () async {
+                        await _open(const TrashPage());
+                        if (mounted) _load();
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -184,8 +210,8 @@ class _LibraryTabState extends State<LibraryTab> {
     );
   }
 
-  void _open(FolderPage page) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  Future<void> _open(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   static String _host(String url) => Uri.tryParse(url)?.host ?? url;
 }

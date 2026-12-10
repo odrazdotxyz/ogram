@@ -54,7 +54,16 @@ class SelectionAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [Icon(icon), const SizedBox(height: 4), Text(label)],
+            children: [
+              Icon(icon),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
         ),
       ),
@@ -71,11 +80,10 @@ class SelectionActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BottomAppBar(
-    height: 72,
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: actions,
-    ),
+    // An icon over its label, the label as large as the user's text.
+    height: 48 + MediaQuery.textScalerOf(context).scale(20),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Row(children: [for (final a in actions) Expanded(child: a)]),
   );
 }
 
